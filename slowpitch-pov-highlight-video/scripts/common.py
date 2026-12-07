@@ -9,6 +9,7 @@ import glob, json, math, os, subprocess
 FPS = 30000 / 1001                     # timeline frame rate (29.97)
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIRS = [os.path.join(HERE, '..', 'assets', 'fonts'), os.path.expanduser('~/.fonts'),
+             os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'Windows', 'Fonts'), 'C:/Windows/Fonts',
              '/usr/share/fonts/truetype/google-fonts/ofl/anton', '/usr/share/fonts/truetype/google-fonts/ofl/dmsans']
 SHORT_MAX_S = 60.0                     # user preference: Shorts up to a minute (YouTube allows 180 s)
 
@@ -21,7 +22,7 @@ def find_font(name):
     raise SystemExit(f'font {name} not found: run scripts/preflight.sh first')
 
 
-ANTON, DMS = 'Anton-Regular.ttf', 'DMSans[opsz,wght].ttf'
+ANTON, DMS, POPPINS = 'Anton-Regular.ttf', 'DMSans[opsz,wght].ttf', 'Poppins-Regular.ttf'
 GREEN = (120, 230, 140, 255)
 
 
@@ -125,9 +126,20 @@ def duration(src):
 
 def font(kind, size, weight=800):
     from PIL import ImageFont
-    if kind == 'anton':
-        return ImageFont.truetype(find_font(ANTON), size)
-    f = ImageFont.truetype(find_font(DMS), size); f.set_variation_by_axes([14, weight]); return f
+    try:
+        if kind == 'anton':
+            return ImageFont.truetype(find_font(ANTON), size)
+        if kind == 'poppins':
+            return ImageFont.truetype(find_font(POPPINS), size)
+        f = ImageFont.truetype(find_font(DMS), size); f.set_variation_by_axes([14, weight]); return f
+    except SystemExit:
+        # stand-ins so a preview still renders without the fonts (Windows); cards.py condenses Impact
+        # towards Anton. Install the real fonts (preflight.sh) before the final.
+        for alt in (('impact.ttf',) if kind == 'anton' else ('segoeui.ttf', 'arial.ttf', 'DejaVuSans.ttf')):
+            for d in FONT_DIRS:
+                if os.path.exists(os.path.join(d, alt)):
+                    return ImageFont.truetype(os.path.join(d, alt), size)
+        raise
 
 
 def ctext(d, W, y, s, f, fill, spacing=0, shadow=True):
@@ -155,16 +167,23 @@ def short_overlay(e, W, H, path):
     im.save(path)
 
 
-def card_image(e, card, W, H, path):
-    """Title card for landscape videos: blurred, darkened graded frame + big title + green subtitle."""
-    from grade import chain
+def _mask(s, f, spacing):
+    """L-mode mask of letter-spaced text, tightly cropped to the ink."""
     from PIL import Image, ImageDraw
-    src = proxy(e, card['bg_clip'])
-    vf = chain(e, clip_name(e, card['bg_clip'])) + f',scale={W}:{H},gblur=sigma={W / 60:.0f},eq=brightness=-0.18:saturation=0.85'
-    r = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f"{card.get('bg_time', 1.0):.3f}", '-i', src, '-frames:v', '1',
-                        '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
-    im = Image.frombytes('RGB', (W, H), r).convert('RGBA'); d = ImageDraw.Draw(im); K = W / 1920
-    ctext(d, W, H * 0.36, card.get('title', ''), font('anton', round(150 * K)), (255, 255, 255, 255), 4 * K)
-    if card.get('sub'):
-        ctext(d, W, H * 0.36 + 200 * K, card['sub'].upper(), font('dms', round(44 * K)), GREEN, 6 * K)
-    im.convert('RGB').save(path)
+    w = int(sum(f.getlength(ch) for ch in s) + spacing * (len(s) - 1)) + 4
+    asc, desc = f.getmetrics(); m = Image.new('L', (w, asc + desc + 4), 0); d = ImageDraw.Draw(m); x = 2
+    for ch in s:
+        d.text((x, 2), ch, font=f, fill=255); x += f.getlength(ch) + spacing
+    bb = m.getbbox() or (0, 0, w, asc)
+    return m.crop(bb)
+
+
+def _sized(kind, cap_px):
+    """Font whose capital-letter height is cap_px."""
+    f = font(kind, 100); bb = f.getbbox('H'); return font(kind, max(8, round(100 * cap_px / (bb[3] - bb[1]))))
+
+
+def card_image(e, card, W, H, path):
+    """Still image of a title card in the house style (see cards.py, which renders the animated cards)."""
+    from cards import card_still
+    card_still(e, card, W, H, path)

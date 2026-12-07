@@ -13,6 +13,7 @@ explanations only: real edit files are plain JSON without comments.
   "bpm": 120,                                        // must match the music
   "footage_dir": "/mnt/user-data/uploads/DCIM/DJI_001",
   "clip_glob": "DJI_20261010*_{clip}_D.LRF",         // {clip} = 4-digit clip number; the 4K MP4 uses the same pattern
+  "originals_dir": "D:/videos to edit",              // optional: folder of the 4K _D.MP4s when they are not next to the proxies
   "max_seconds": 60,                                 // optional length cap; Shorts default 60 (user preference; YouTube allows 180)
   "music": {"wav": "music_rock.wav", "start": 0.0},  // excerpt start in the track; keep it on a bar line
   "titles": {                                        // Shorts only: header + footer
@@ -20,10 +21,13 @@ explanations only: real edit files are plain JSON without comments.
     "footer": "KAUNAS SLOWPITCH", "footer_sub": "WARSAW · 10 . 10 . 2026"
   },
   "timeline": [
-    {"card": {"title": "WARSAW 2026", "sub": "Kaunas Slowpitch", "bg_clip": "0001", "bg_time": 12.0}, "beats": 8},
+    {"card": {"title": "KAUNAS SLOWPITCH", "sub": "OUTDOOR TRAINING", "line3": "19 . 08 . 2026",
+              "bg_clip": "0001", "bg_time": 15.0}, "beats": 12},      // opening card over live footage from bg_time
     {"clip": "0001", "start": 34.0, "end": 40.0},                 // source seconds (same in LRF and MP4)
     {"clip": "0014", "start": 16.9, "end": 22.15, "crop": 0.25},  // landscape only: drop 25 % from the left
-    {"clip": "0002", "start": 133.0, "end": 142.5, "beats": 19}   // optional explicit length in beats
+    {"clip": "0002", "start": 133.0, "end": 142.5, "beats": 19},  // optional explicit length in beats
+    {"card": {"title": "SEE YOU ON THE FIELD", "line3": "KAUNAS SLOWPITCH · OUTDOOR TRAINING · 19 . 08 . 2026",
+              "bg_clip": "0003", "bg_time": 64.4, "still": true}, "beats": 16}   // closing card on a still photo
   ],
   "youtube": {                                       // optional, for youtube.py; every key has a default
     "title": "Warsaw Slowpitch Tournament 2026 | Kaunas Slowpitch POV",
@@ -43,5 +47,10 @@ Rules:
 - `draft_edit.py` writes a draft from `hits.py`: entries carry `_hits` and `_check: "TODO"`. Remove
   those keys once the play is confirmed on a strip.
 - Cards are for landscape videos only (intro, section titles, outro). Shorts open straight on a play.
+  Card keys: `title` (big white Anton), `sub` (optional pale-green Anton line), `line3` (small spaced
+  Poppins line), `bg_clip` + `bg_time` (footage start, or the photo's frame with `"still": true`),
+  optional `blur` (fraction of the width; default 0 for footage, 1/260 for stills) and `dark` (default 0.36).
+  Animation and dissolves to the neighbouring plays are automatic (`cards.py`). Section cards: only
+  `title` + `line3`, 8 beats; opening 12 beats; closing 16 beats.
 - Frames per segment are computed from cumulative beat times, so the cuts never drift off the beat.
 - Shorts stay within `max_seconds` (default 60 s): sum of beats × 60/bpm.

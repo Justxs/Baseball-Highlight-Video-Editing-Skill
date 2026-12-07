@@ -1,13 +1,15 @@
 ---
 name: slowpitch-pov-highlight-video
-description: Turn the user's DJI action-cam slowpitch softball footage (Kaunas Slowpitch, SD card) into colour-corrected, music-synced YouTube videos, aftermovies or vertical Shorts, exported with FilmCraft. Use for "make a highlight video / Shorts / aftermovie from my softball (game, training, tournament) footage", re-exporting or fixing an earlier one, YouTube title/description/thumbnail for one, and cleaning up its files.
+description: Turn the user's DJI action-cam slowpitch softball footage (Kaunas Slowpitch, SD card or a footage folder such as D:\videos to edit) into colour-corrected, music-synced YouTube videos, aftermovies or vertical Shorts, exported with FilmCraft. Use for "make a highlight video / Shorts / aftermovie from my softball (game, training, tournament) footage", re-exporting or fixing an earlier one, YouTube title/description/thumbnail for one, and cleaning up its files.
 ---
 
 # Slowpitch POV highlight video: raw footage → final export
 
 The user plays slowpitch softball with **Kaunas Slowpitch** (Lithuania) and films POV with a DJI action
 camera (OsmoNano). This skill takes a session on the SD card to a finished YouTube video or Shorts.
-It was proven on the Warsaw tournament aftermovie, two training videos and the Warsaw final Shorts.
+It was proven on the Warsaw tournament aftermovie, three training videos and the Warsaw final Shorts.
+The 2026-08-19 training video was made entirely on the PC (Windows shell, no cloud transfers): that is
+now the preferred route when a Windows shell is available (see "Running on the PC").
 
 Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file), `references/filmcraft.md`
 (CLI commands, GUI fallback, export settings, project JSON), `references/history.md` (past videos).
@@ -18,6 +20,11 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
    **through the catch and the throw after it**. Batting runs from the pitch through contact and the run
    to first. Fungo runs until the far fielder catches and throws back. (The user corrected "cuts too early"
    twice: when in doubt, end later. Segment lengths are rounded **up** to whole beats for this reason.)
+   **Catch-and-throw / long toss:** start ~1.4 s before the catch (ball visible in the air), end ~1.7 s
+   **after the release** of the throw back, so the ball is well on its way to the partner; ending at the
+   release was "cut too early" (Aug 19 training). Pin the release on a 0.25 s strip for every play.
+   **Order:** keep plays in shooting order (clip number, then time). A warm-up throw placed after the
+   batting was noticed at once.
 2. **No game sound.** Original, royalty-free music only (`music.py`). Cuts land on the beat. -14 LUFS.
 3. **Colour-corrected and high quality.** Final from the 4K originals.
 4. **Preview first.** Send a preview for approval; the final starts only after a yes.
@@ -25,9 +32,22 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
    titles positive and neutral (they lost the Warsaw final). Music they liked: 120 BPM stadium rock (Warsaw),
    Funk House (Aug 17), trap (Nov 25). Vary the style between videos unless asked (10 styles, each with
    progression / key / seed variants): check `references/history.md` for what was used last.
-6. **Cleanup only on request**, after confirming which items (working files / project files / raw footage
+6. **Title cards: the house style** (reference: `D:\Uploaded videos\Long Form videos\Kaunas_Slowpitch_Indoor_Training_2026-11-25_4K.mp4`,
+   3:16; the user points to `D:\Uploaded videos\` for "what I expect"). `cards.py` renders it:
+   big white **Anton** title, optional pale-green Anton second line, short green rule, small letter-spaced
+   **Poppins** third line (date `DD . MM . YYYY`, or `KAUNAS SLOWPITCH · OUTDOOR TRAINING · DD . MM . YYYY`).
+   Backgrounds must stay readable: footage or a photo, darkened, at most lightly blurred.
+   - **Opening card:** over live, moving footage of the session (unblurred, dimmed), e.g.
+     KAUNAS SLOWPITCH / OUTDOOR TRAINING (or INDOOR TRAINING) / date; dissolves into the first play.
+   - **Closing card:** SEE YOU ON THE FIELD / rule / KAUNAS SLOWPITCH · OUTDOOR TRAINING · date, on a
+     **still photo** that represents the session and differs from the opening's footage (`"still": true`),
+     lightly blurred, slow push-in, dissolve in from the last play, fade to black.
+   - **Section cards** (one word per drill: WARM-UP, LONG TOSS, BATTING, FIELDING, TEE WORK) only in long
+     videos (~3 min, like the Nov 25 one). For a ~2 min video the user wants **opening and closing cards only**.
+   - Smooth transitions: text rises in line by line, rule grows, text fades before the cut, dissolves.
+7. **Cleanup only on request**, after confirming which items (working files / project files / raw footage
    / final videos). The final video is deleted only if explicitly chosen.
-7. **Keep the user posted.** They ask "are you stuck?" when nothing has been heard for ~5 minutes. Send a
+8. **Keep the user posted.** They ask "are you stuck?" when nothing has been heard for ~5 minutes. Send a
    one-line status with what's done and an ETA whenever a step takes longer than that (renders,
    transfers, exports), and before any long wait.
 
@@ -37,12 +57,16 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
   (1080×1920 preview), **up to 60 s each** (the user prefers short ones; YouTube allows up to 3 min, so
   only go longer when the user asks, via `max_seconds` in the edit file). For a game, make 2–3 Shorts:
   batting, fielding, recap with the handshake line at the end.
-- Length: a training video uses every good play (~3 min). A tournament aftermovie uses the best plays per
+- Length: a training video uses every good play (the Aug 19 one: 21 plays, 1:59; Nov 25: 3:16). A tournament aftermovie uses the best plays per
   game with a card per game (the cards also become YouTube chapters).
 - Only ask when the session is ambiguous (which date/clips) or the user names something you can't find.
 
 ## Environment
 
+- **Footage:** the user may instead give a folder (e.g. `D:\videos to edit`, an external SSD) holding only
+  the `_D.MP4` originals, no `.LRF`: run `scripts/proxies.py` to make LRF-equivalent proxies on C: first.
+  Never write to D:. Finished videos live in `D:\Uploaded videos\{Long Form videos,Shorts}`: read them to
+  learn the expected look and to check what has already been made.
 - **Camera:** the SD card is `D:` → `D:\DCIM\DJI_001\DJI_YYYYMMDDHHMMSS_NNNN_D.MP4` = 4K 3840×2160 **HEVC
   10-bit 59.94 fps**, plus `.LRF` proxy = 1280×720 29.97 fps, **same timing**. Review and previews use only
   the LRFs. If `D:` is missing, the card isn't in: ask the user to insert it.
@@ -50,7 +74,10 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
   `build.ps1` checks free space on C: and copies the originals there only if they fit with the exports
   and 5 GB to spare; otherwise it imports from the card and says so (the card must then stay in).
 - **PC (Windows):** FilmCraft 0.21.1 with `filmcraft-cli.exe` (`references/filmcraft.md`), Python 3.12
-  as `python` (`python3` is a Store stub), **no ffmpeg on Windows**. NVIDIA GPU: H.265 NVENC.
+  as `python` (`python3` is a Store stub). **ffmpeg 9.1** installed 2026-12-07 (`winget install Gyan.FFmpeg`;
+  in Git Bash add `/c/Users/JustasPranauskis/AppData/Local/Microsoft/WinGet/Links` to PATH). NVIDIA RTX 3050
+  laptop GPU: NVDEC + NVENC (H.264/H.265). Fonts: Poppins is installed for the user
+  (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`); Anton/DM Sans come from `preflight.sh` (ask before downloading).
 - **Two ways onto the PC**, often only one at a time:
   - *Folder tools* (`device_list_dir`, `device_stage_files`, `device_commit_files`, `device_bash`):
     transfers, and ffmpeg checks in `device_bash`, which is a **Linux VM**: it can't run Windows programs
@@ -70,11 +97,19 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
 Track it with a task list: preflight → proxies → plays → music → preview → approval → assets → PC build →
 export → verify → deliver.
 
+### Running on the PC (preferred when a Windows shell is available)
+Everything below runs in Git Bash on the PC with `python` for `python3`, `export PYTHONUTF8=1` (otherwise the
+edit JSON is read as cp1252 and "·" turns into "Â·") and ffmpeg on PATH. Work in `C:\Videos\<Project>\`:
+`_proxies\` (from `proxies.py`), `_work\` (edit file, music, colorstats, `out\` previews, `assets\`).
+Set `footage_dir` to `_proxies` and `originals_dir` to the folder of the 4K MP4s. No staging, no split
+transfers, no md5 round trips: `render.py assets` reads the 4K originals directly. Previews: also make a
+540p ~1.2 Mbps copy, since attachments are limited to 20 MB.
+
 ### 0. Preflight (cloud shell)
 `bash scripts/preflight.sh` → checks ffmpeg, installs missing Python modules (numpy, scipy, Pillow),
 fetches the Anton / DM Sans fonts into `assets/fonts/` if absent, ends with `PREFLIGHT OK`. Don't start without it.
 
-### 1. Find the session, stage proxies
+### 1. Find the session, stage proxies (or make them: `python scripts/proxies.py <footage dir> _proxies --pattern 'DJI_<date>*_D.MP4'`)
 `device_list_dir D:\DCIM\DJI_001`, pick the clips by the date/time in the filename (a later time block on a
 tournament day = the final). Stage only their `.LRF` files, in batches under 500 MB.
 
@@ -118,7 +153,8 @@ python3 $S/render.py preview edit1.json                   # out/<name>_preview.m
 bash $S/verify.sh out/<name>_preview.mp4 <frames> 1 3 5 ...   # frames, loudness, frame sheet
 python3 $S/youtube.py edit1.json [...]                    # out/<name>_youtube.md + out/<name>_thumb.jpg
 ```
-Look at the sheet: plays complete (catch + throw visible), crop keeps the action, titles readable. Attach
+Look at the sheet: plays complete (catch + throw visible), crop keeps the action, titles readable. Also
+pull one frame from the middle of each card and from the last frame of each catch-and-throw play. Attach
 the preview(s) and the thumbnail to your reply with a short summary (plays, length, music) and the proposed
 YouTube title. **Wait for approval.** Apply feedback in the edit file and re-render.
 
@@ -171,6 +207,11 @@ copied originals in `source\`, FilmCraft projects, raw footage on the card, fina
 delete N items" count matches → Yes. FilmCraft must not have those files open.
 
 ## Pitfalls already hit
+- Catch-and-throw plays ended at the release: "cut too early". End ~1.7 s after it (preference 1).
+- Plays out of shooting order (a warm-up throw after the batting): sort by clip and time.
+- Stock card style (title + small green line on a heavily blurred still) was rejected: use `cards.py`.
+- "·" rendered as "Â·" on Windows: `PYTHONUTF8=1`.
+- `render.py assets` cards read the 4K originals (`originals_dir`), so the footage folder must be present.
 - Cuts before the catch: always run through the throw. (Beat rounding used to shorten plays by up to half
   a beat; it now rounds up.)
 - Music 14 dB too quiet: the template volume was -14 dB (`fc_build.py` sets 0).

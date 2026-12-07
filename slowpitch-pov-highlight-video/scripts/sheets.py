@@ -12,7 +12,11 @@ import argparse, os, subprocess
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-F = ImageFont.truetype('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 12)
+for _p in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', 'C:/Windows/Fonts/arialbd.ttf'):
+    if os.path.exists(_p):
+        F = ImageFont.truetype(_p, 12); break
+else:
+    F = ImageFont.load_default()
 
 
 def frames(src, vf, t0=None, dur=None):
