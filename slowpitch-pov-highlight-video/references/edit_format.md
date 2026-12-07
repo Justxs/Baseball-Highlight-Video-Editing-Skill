@@ -1,13 +1,13 @@
 # Edit file format (one JSON per video)
 
-Keep every edit file of one project in one folder: `colorstats.json`, `lumetri_fit.json`, the music
+Keep every edit file of one project in one folder: `colorstats.json`, the music
 WAV, `out/` previews and the assets are all written next to them. The `//` comments below are
 explanations only: real edit files are plain JSON without comments.
 
 ```json
 {
   "name": "Kaunas_Slowpitch_Warsaw_Final_Short1",   // file-safe; also the prefix of the _BG.mp4 / _Music.wav layers
-  "title": "Short 1 - At the Plate",                 // sequence name shown in FilmCraft (optional)
+  "title": "Short 1 - At the Plate",                 // human-readable name (optional)
   "format": "short",                                 // "short" (vertical 9:16, <=60 s) or "landscape" (16:9)
   "light": "outdoor",                                // "outdoor" (WB from clouds, sat 1.14) or "indoor" (WB from neutrals, sat 1.12)
   "bpm": 120,                                        // must match the music

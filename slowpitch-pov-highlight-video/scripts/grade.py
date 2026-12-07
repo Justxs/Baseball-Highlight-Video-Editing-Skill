@@ -2,7 +2,6 @@
 
   python3 grade.py stats EDIT.json [EDIT2.json ...]   -> colorstats.json next to the first edit file
   python3 grade.py show  EDIT.json                    -> prints each clip's ffmpeg filter chain
-  python3 grade.py fit   EDIT.json [EDIT2.json ...]   -> lumetri_fit.json (RGB curves for FilmCraft Lumetri)
 
 Grade = white balance from a neutral reference (outdoor: overcast clouds in the top half;
 indoor: low-saturation bright pixels anywhere), midtone gamma toward a common foreground level (0.30),
@@ -77,50 +76,11 @@ def cmd_stats(edits):
     json.dump(out, open(stats_path(edits[0]), 'w'), indent=1)
 
 
-def cmd_fit(edits):
-    """Fit per-channel curves so FilmCraft's Lumetri (curves + saturation) reproduces the ffmpeg grade."""
-    XS = [0.0, 0.04, 0.1, 0.2, 0.32, 0.45, 0.6, 0.75, 0.88, 1.0]
-    res = {}
-    for e in edits:
-        for c, ts in sample_times(e).items():
-            n = clip_name(e, c); src = proxy(e, c)
-            if n in res:
-                continue
-            ts = [t for t in sorted(ts) if grab(src, t, 32, 18) is not None]   # skip times past the end
-            A = np.stack([grab(src, t) for t in ts])
-            B = np.stack([grab(src, t, vf=chain(e, n, saturation=False)) for t in ts])
-            Cf = np.stack([grab(src, t, vf=chain(e, n)) for t in ts])
-            curves = []
-            for ch in range(3):
-                a, b = A[..., ch].ravel(), B[..., ch].ravel(); pts = []
-                for x in XS:
-                    m = np.abs(a - x) < 0.025
-                    if m.sum() > 50:
-                        pts.append((x, float(np.median(b[m]))))
-                if not pts or pts[0][0] > 0:
-                    pts = [(0.0, 0.0)] + pts
-                if pts[-1][0] < 1.0:
-                    pts.append((1.0, 1.0))
-                ys = np.maximum.accumulate([y for _, y in pts])
-                curves.append([(round(x, 3), round(float(min(1, y)), 4)) for (x, _), y in zip(pts, ys)])
-            Ap = A.copy()
-            for ch in range(3):
-                xs, ys = zip(*curves[ch]); Ap[..., ch] = np.interp(A[..., ch], xs, ys)
-            Y = (Ap @ [0.2126, 0.7152, 0.0722])[..., None]
-            Ap = np.clip(Y + (Ap - Y) * SAT[e['light']], 0, 1)
-            err = float(np.abs(Ap - Cf).mean() * 255)
-            res[n] = dict(curves=curves, saturation=round(SAT[e['light']] * 100, 2), err=round(err, 2))
-            print(c, 'fit error %.2f/255' % err, '(OK)' if err < 3 else '(CHECK: above 3)')
-    json.dump(res, open(os.path.join(edits[0]['_dir'], 'lumetri_fit.json'), 'w'), indent=0)
-
-
 if __name__ == '__main__':
     cmd, files = sys.argv[1], sys.argv[2:]
     edits = [load(f) for f in files]
     if cmd == 'stats':
         cmd_stats(edits)
-    elif cmd == 'fit':
-        cmd_fit(edits)
     elif cmd == 'show':
         for e in edits:
             for c in sample_times(e):

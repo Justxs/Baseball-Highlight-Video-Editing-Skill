@@ -4,7 +4,7 @@ An edit file (JSON) describes one video. See references/edit_format.md.
 """
 import glob, json, math, os, subprocess
 # numpy / Pillow are imported inside the functions that need them, so load() also works in a bare
-# Windows Python (fc_build.py runs on the PC next to filmcraft-cli).
+# bare Python (check.py) without the imaging modules.
 
 FPS = 30000 / 1001                     # timeline frame rate (29.97)
 HERE = os.path.dirname(os.path.abspath(__file__))
