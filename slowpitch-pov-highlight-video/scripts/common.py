@@ -135,7 +135,7 @@ def font(kind, size, weight=800):
     except SystemExit:
         # stand-ins so a preview still renders without the fonts (Windows); cards.py condenses Impact
         # towards Anton. Install the real fonts (preflight.sh) before the final.
-        for alt in (('impact.ttf',) if kind == 'anton' else ('segoeui.ttf', 'arial.ttf', 'DejaVuSans.ttf')):
+        for alt in (('impact.ttf',) if kind == 'anton' else ('Poppins-SemiBold.ttf', 'segoeuib.ttf', 'arial.ttf', 'DejaVuSans.ttf')):
             for d in FONT_DIRS:
                 if os.path.exists(os.path.join(d, alt)):
                     return ImageFont.truetype(os.path.join(d, alt), size)

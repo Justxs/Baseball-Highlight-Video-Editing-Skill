@@ -56,6 +56,8 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
   1440×2560 final (1080×1920 preview), **up to 60 s each** (the user prefers short ones; YouTube allows up
   to 3 min, so only go longer when the user asks, via `max_seconds` in the edit file). For a game, make 2–3
   Shorts: batting, fielding, recap with the handshake line at the end.
+  For a training, 2 Shorts of **~30 s** each (the user cut 45 s ones to 30 s): e.g. LONG TOSS (best catches)
+  and BATTING & FIELDING (swings + best fielding plays), sharing the main video's track at different `music.start`.
 - Length: a training video uses every good play (Aug 19: 21 plays, 1:59; Nov 25: 3:16). A tournament
   aftermovie uses the best plays per game with a card per game (the cards also become YouTube chapters).
 - Only ask when the session is ambiguous (which date/clips) or the user names something you can't find.
