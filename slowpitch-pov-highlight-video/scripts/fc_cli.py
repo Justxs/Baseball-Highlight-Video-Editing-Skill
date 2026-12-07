@@ -79,7 +79,7 @@ for ($i = 0; $i -lt $paths.Count; $i += 8) {{
   $chunk = $paths[$i..([math]::Min($i + 7, $paths.Count - 1))]
   $lines += (@{{ id = "file.import"; params = @{{ paths = @($chunk) }} }} | ConvertTo-Json -Compress -Depth 5)
 }}
-$lines | Set-Content -Encoding utf8 "$b\import.jsonl"
+[IO.File]::WriteAllLines("$b\import.jsonl", [string[]]$lines)   # UTF-8 without BOM: filmcraft-cli rejects a BOM
 & $cli --save-as "$dir\$name.fcproj" run "$b\import.jsonl"
 if ($LASTEXITCODE) {{ throw "import failed" }}
 $st = & $cli --project "$dir\$name.fcproj" --compact exec media.status | ConvertFrom-Json

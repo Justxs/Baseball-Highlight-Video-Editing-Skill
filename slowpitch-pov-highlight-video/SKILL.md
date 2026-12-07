@@ -212,6 +212,8 @@ delete N items" count matches → Yes. FilmCraft must not have those files open.
 - Stock card style (title + small green line on a heavily blurred still) was rejected: use `cards.py`.
 - "·" rendered as "Â·" on Windows: `PYTHONUTF8=1`.
 - `render.py assets` cards read the 4K originals (`originals_dir`), so the footage folder must be present.
+- `build.ps1` import failed with "expected value at line 1 column 1": Windows PowerShell 5.1 wrote
+  import.jsonl with a UTF-8 BOM. Fixed in `fc_cli.py` (WriteAllLines, no BOM).
 - Cuts before the catch: always run through the throw. (Beat rounding used to shorten plays by up to half
   a beat; it now rounds up.)
 - Music 14 dB too quiet: the template volume was -14 dB (`fc_build.py` sets 0).
