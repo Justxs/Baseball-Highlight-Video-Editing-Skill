@@ -160,13 +160,17 @@ if a.win_dir:   # headless GPU export with filmcraft-cli (H.265 NVENC; H.265 has
     for e, sid in zip(edits, sids):
         short = e['format'] == 'short'
         kb, mx = (50000, 80000) if short else (70000, 100000)
-        out = wd + '\\' + e['name'] + '.mp4'
+        out = wd + '\\' + e['name'] + ('.mp4' if short else '_4K.mp4')     # landscape: <name>_4K.mp4, like the Nov 25 upload
         req = {'path': out, 'sequence': sid, 'format': 'hevc', 'hardwareEncoding': 'auto', 'bitrateMode': 'vbr1Pass',
                'bitrateKbps': kb, 'settings': {'maxBitrateKbps': mx, 'renderAtMaxDepth': True, 'maxRenderQuality': True,
                                                'gpuRendering': 'auto', 'audio': {'codec': 'aac', 'bitrate_kbps': 320}},
                'wait': True}
-        L += [f'Write-Host "Exporting {e["name"]} ({e["duration"]:.1f} s, sequence {sid})"',
-              f"& $cli --project $proj --compact exec file.exportMedia '{json.dumps(req)}'",
+        # one-line .jsonl + `run`: Windows PowerShell 5.1 mangles the quotes of an inline `exec` JSON argument
+        jl = os.path.splitext(a.out)[0] + f'_export_{sid}.jsonl'
+        open(jl, 'w', encoding='utf-8', newline='\n').write(json.dumps({'id': 'file.exportMedia', 'params': req}) + '\n')
+        jw = wd + '\\' + os.path.basename(jl)
+        L += [f'Write-Host "Exporting {e["name"]} ({e["duration"]:.1f} s, sequence {sid}) -> {out}"',
+              f'& $cli --project $proj --compact run "{jw}"', 'if ($LASTEXITCODE) { throw "export failed" }',
               f'& $cli probe "{out}"', '']
     L += ['# remove any .<name>.fcproj.lock the CLI left behind before opening the project in the GUI (FilmCraft must be closed)',
           'Get-ChildItem -Force (Split-Path $proj) -Filter ".*.fcproj.lock" | Remove-Item -Force']
