@@ -2,13 +2,13 @@
 
   python3 render.py preview EDIT.json            -> out/<name>_preview.mp4 (send this for approval)
   python3 render.py assets  EDIT.json OUTDIR     -> layers for FilmCraft, all exactly timeline-length:
-        landscape: Card_NN_<slug>.mp4 (3840x2160) for each card + <name>_Music.wav
+        landscape: Card_NN_<slug>.mp4 (3840x2160, animated, read from the 4K originals) + <name>_Music.wav
         short:     <name>_BG.mp4 (1440x2560 blurred background + titles) + <name>_Music.wav
 
 Needs colorstats.json (grade.py stats) next to the edit file.
 """
 import json, os, re, subprocess, sys, tempfile
-from common import load, validate, proxy, clip_name, FPS, short_overlay, card_image
+from common import load, validate, proxy, clip_name, FPS, short_overlay
 from grade import chain
 
 
@@ -40,9 +40,8 @@ def segment(e, it, out, W, H, final=False):
         if 'card' in it:
             if e['format'] == 'short':
                 raise SystemExit('cards are for landscape videos; Shorts open straight on a play')
-            png = os.path.join(td, 'card.png'); card_image(e, it['card'], W, H, png)
-            run(['ffmpeg', '-v', 'error', '-y', '-loop', '1', '-framerate', '30000/1001', '-i', png, '-frames:v', str(n),
-                 *x264(out, 12 if final else 20, 'medium' if final else 'veryfast')])
+            from cards import render_card    # animated card over footage / a photo, dissolves to its neighbours
+            render_card(e, e['timeline'].index(it), W, H, out, final)
             return
         src = proxy(e, it['clip']); g = chain(e, clip_name(e, it['clip']))
         if e['format'] == 'short':
