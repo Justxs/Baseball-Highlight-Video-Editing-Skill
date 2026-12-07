@@ -1,0 +1,52 @@
+"""Draft an edit file from hits.py output, so play-finding starts from candidates instead of from zero.
+
+  python3 draft_edit.py hits.json --name Kaunas_Slowpitch_Training_Dec07 --format landscape \
+      --footage /mnt/user-data/uploads/DCIM/DJI_001 [--bpm 120] [--music music.wav] [--db 16] \
+      [--pre 1.5] [--post 3.5] [--merge 6] > edit_draft.json  2> strips.sh
+
+Every loud transient (bat crack, ball in glove) becomes a candidate. Transients closer than --merge s
+belong to one play (contact -> catch -> throw), so the play runs from the first one - PRE to the last
+one + POST. Each play carries "_hits" (the transients) and "_check": "TODO". strips.sh (stderr) holds
+one `sheets.py strip` command per play, a second wider than the play on both sides.
+
+This is a DRAFT. Look at every strip, fix start/end (whole plays: through the catch AND the throw),
+delete non-plays and "_" keys, then run check.py. Never send a preview built from an unchecked draft.
+"""
+import argparse, json, os, re, sys
+
+ap = argparse.ArgumentParser(); ap.add_argument('hits')
+ap.add_argument('--name', required=True); ap.add_argument('--format', default='landscape', choices=['landscape', 'short'])
+ap.add_argument('--footage', default='/mnt/user-data/uploads/DCIM/DJI_001'); ap.add_argument('--bpm', type=float, default=120)
+ap.add_argument('--music', default='music.wav'); ap.add_argument('--light', default='outdoor', choices=['outdoor', 'indoor'])
+ap.add_argument('--db', type=float, default=0, help='ignore candidates quieter than this many dB over the median')
+ap.add_argument('--pre', type=float, default=1.5); ap.add_argument('--post', type=float, default=3.5)
+ap.add_argument('--merge', type=float, default=6.0)
+a = ap.parse_args()
+SHEETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sheets.py')
+
+hits = json.load(open(a.hits)); timeline = []; strips = []; date = None
+for fname in sorted(hits):
+    m = re.match(r'DJI_(\d{8})\d{6}_(\d{4})_D\.LRF$', fname, re.I)
+    if not m:
+        print(f'# skipped {fname}: not a DJI_<datetime>_<NNNN>_D.LRF name', file=sys.stderr); continue
+    date = date or m.group(1); clip = m.group(2)
+    ts = [h['t'] for h in hits[fname] if h['db_over'] >= a.db]
+    groups = []
+    for t in ts:
+        if groups and t - groups[-1][-1] <= a.merge:
+            groups[-1].append(t)
+        else:
+            groups.append([t])
+    for g in groups:
+        s = max(0.0, round(g[0] - a.pre, 2)); e = round(g[-1] + a.post, 2)
+        timeline.append({'clip': clip, 'start': s, 'end': e, '_hits': g, '_check': 'TODO'})
+        strips.append(f'python3 {SHEETS} strip strip_{clip}_{s:.0f}.jpg {a.footage}/{fname}:{max(0, s - 1):.2f}:{e + 1:.2f} --step 0.25')
+
+edit = {'name': a.name, 'title': a.name.replace('_', ' '), 'format': a.format, 'light': a.light, 'bpm': a.bpm,
+        'footage_dir': a.footage, 'clip_glob': f'DJI_{date or "*"}*_{{clip}}_D.LRF', 'music': {'wav': a.music, 'start': 0.0},
+        'timeline': timeline}
+if a.format == 'short':
+    edit['titles'] = {'title': 'TITLE', 'sub': 'SUBTITLE', 'footer': 'KAUNAS SLOWPITCH', 'footer_sub': 'PLACE · DD . MM . YYYY'}
+print(json.dumps(edit, indent=1))
+print('\n'.join(strips), file=sys.stderr)
+print(f'# {len(timeline)} candidate plays from {len(hits)} clips: check every strip before using them', file=sys.stderr)
