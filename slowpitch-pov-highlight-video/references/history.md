@@ -3,7 +3,7 @@
 Use it to vary the music between videos (don't repeat the last style unless asked) and to reuse
 titles/branding consistently. `seed` is the `music.py --seed` used. "?" = not recorded at the time.
 
-| Date shot | Event / video | Format | Music style | BPM | seed | Notes |
+| Date shot | Event / video | Format | Music style (variant, key) | BPM | seed | Notes |
 |---|---|---|---|---|---|---|
 | 2026-08-17 | Training video | landscape | funkhouse | 124 | ? | user liked the music |
 | 2026-10-10 | Warsaw Slowpitch Tournament 2026, aftermovie | landscape | rock | 120 | ? | card per game |

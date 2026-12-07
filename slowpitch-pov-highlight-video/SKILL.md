@@ -23,8 +23,8 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
 4. **Preview first.** Send a preview for approval; the final starts only after a yes.
 5. **Branding:** "KAUNAS SLOWPITCH" plus event titles like "WARSAW SLOWPITCH TOURNAMENT 2026". Keep
    titles positive and neutral (they lost the Warsaw final). Music they liked: 120 BPM stadium rock (Warsaw),
-   Funk House (Aug 17), trap (Nov 25). Vary the style between videos unless asked: check
-   `references/history.md` for what was used last.
+   Funk House (Aug 17), trap (Nov 25). Vary the style between videos unless asked (10 styles, each with
+   progression / key / seed variants): check `references/history.md` for what was used last.
 6. **Cleanup only on request**, after confirming which items (working files / project files / raw footage
    / final videos). The final video is deleted only if explicitly chosen.
 7. **Keep the user posted.** They ask "are you stuck?" when nothing has been heard for ~5 minutes. Send a
@@ -96,10 +96,17 @@ delete non-plays, plays where someone blocks the view and clips the user exclude
 
 ### 3. Music
 ```bash
-python3 $S/music.py music.wav --style rock|funkhouse|trap --seconds <total+4> [--seed N] [--sections intro:2,main:8,build:1,drop:8,outro:2]
+python3 $S/music.py --list                                # 10 styles with BPM and character
+python3 $S/music.py music.wav --style <style> --seconds <total+4> [--variant N] [--key K] [--seed N] \
+        [--sections intro:2,main:8,build:1,drop:8,outro:2]
 ```
-Pick a style different from the last entry in `references/history.md` unless asked. It writes
-`music.json` (bpm, seed, sections) next to the WAV; `check.py` compares the edit's `bpm` with it. Pass
+Styles: rock (120), funkhouse (124), trap (140), dnb (174), poppunk (168), synthwave (108), boombap (90),
+edm (128), reggaeton (96), phonk (130). Same style, different video: change `--variant` (alternative chord
+progression), `--key` (transpose, -6..6 semitones) and `--seed` (melody, drum fills). Pick a style
+different from the last entry in `references/history.md` unless asked, and match it to the footage:
+fast styles (dnb, poppunk) for quick fielding cuts, slower ones (boombap, reggaeton) for longer batting
+plays, since every cut lands on a beat and segments are at least 6 beats. It writes `music.json` (style,
+bpm, seed, variant, key, sections) next to the WAV; `check.py` compares the edit's `bpm` with it. Pass
 explicit `--sections` when cards must land on section starts (bar = 240/bpm s). For several Shorts, render
 one track and give each Short a different `music.start` on a bar line.
 

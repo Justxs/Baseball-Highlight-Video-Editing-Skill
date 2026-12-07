@@ -1,15 +1,20 @@
 """Original, royalty-free backing track synthesized from scratch (no samples), beat grid at t=0.
 
-  python3 music.py OUT.wav --style rock|funkhouse|trap --seconds 196 [--bpm N] [--seed 3]
+  python3 music.py OUT.wav --style STYLE --seconds 196 [--bpm N] [--seed 3] [--variant 0] [--key 0]
                    [--sections intro:2,main:8,build:1,drop:8,outro:2] [--lufs -14]
+  python3 music.py --list                      # styles, BPM, number of progressions
 
-Styles: rock = 120 BPM stadium rock (power chords, driving drums); funkhouse = 124 BPM four-on-the-floor
-with offbeat stabs and a funky bass; trap = 140 BPM half-time with 808 glides and hi-hat rolls.
+Styles: rock (120, stadium rock), funkhouse (124, four-on-the-floor, offbeat stabs), trap (140, half-time,
+808 glides), dnb (174, two-step breakbeat, reese bass), poppunk (168, skate beat, power chords), synthwave
+(108, gated snare, 16th arp bass), boombap (90, swung hats, Rhodes), edm (128, supersaw drops), reggaeton
+(96, dembow, short 808s), phonk (130, cowbell melody, distorted 808). rock/funkhouse/trap with variant 0
+and key 0 sound exactly as before. --variant picks an alternative chord progression, --key transposes,
+--seed changes the melody motif and drum fills.
 Without --sections the arrangement is built automatically to cover --seconds: intro 2 bars, then
 main/build/drop blocks, outro 2 bars. Card positions can be matched by passing explicit sections.
 Output: 48 kHz stereo 24-bit WAV, two-pass loudness-normalised to --lufs (default -14), true peak -1 dBTP.
 """
-import argparse, math, os, subprocess, json, tempfile
+import argparse, math, os, subprocess, json, sys, tempfile
 import numpy as np
 from scipy.signal import butter, sosfilt
 from scipy.io import wavfile
@@ -17,9 +22,45 @@ from scipy.io import wavfile
 SR = 48000
 NOTE = {n: i for i, n in enumerate(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'])}
 STYLES = {
-    'rock': dict(bpm=120, prog=[('E', 'm'), ('C', ''), ('G', ''), ('D', '')], scale=[0, 3, 5, 7, 10]),
-    'funkhouse': dict(bpm=124, prog=[('A', 'm7'), ('D', 'm7'), ('G', '7'), ('C', 'maj7')], scale=[0, 3, 5, 7, 10]),
-    'trap': dict(bpm=140, prog=[('C', 'm'), ('G#', ''), ('D#', ''), ('A#', '')], scale=[0, 3, 5, 7, 10]),
+    # the three originals (rock / funkhouse / trap) keep their own hand-written parts below
+    'rock': dict(bpm=120, prog=[('E', 'm'), ('C', ''), ('G', ''), ('D', '')], scale=[0, 3, 5, 7, 10],
+                 alt=[[('A', 'm'), ('F', ''), ('C', ''), ('G', '')], [('D', ''), ('A', ''), ('B', 'm'), ('G', '')]],
+                 desc='stadium rock: power chords, driving 8ths'),
+    'funkhouse': dict(bpm=124, prog=[('A', 'm7'), ('D', 'm7'), ('G', '7'), ('C', 'maj7')], scale=[0, 3, 5, 7, 10],
+                      alt=[[('D', 'm7'), ('G', '7'), ('C', 'maj7'), ('A', 'm7')], [('F', 'maj7'), ('E', 'm7'), ('D', 'm7'), ('C', 'maj7')]],
+                      desc='four-on-the-floor, offbeat stabs, funky bass'),
+    'trap': dict(bpm=140, prog=[('C', 'm'), ('G#', ''), ('D#', ''), ('A#', '')], scale=[0, 3, 5, 7, 10],
+                 alt=[[('F', 'm'), ('C#', ''), ('G#', ''), ('D#', '')], [('C', 'm'), ('C', 'm'), ('G#', ''), ('G', '')]],
+                 desc='half-time, 808 glides, hi-hat rolls'),
+    # generic styles: drum grid (16ths, k2 = kick on odd bars), bass / chord / lead types
+    'dnb': dict(bpm=174, prog=[('F', 'm'), ('C#', ''), ('G#', ''), ('D#', '')], scale=[0, 3, 5, 7, 10],
+                alt=[[('A', 'm'), ('F', ''), ('G', ''), ('E', 'm')]],
+                kit=dict(k=[0, 10], k2=[0, 7, 10], s=[4, 12], h=[0, 2, 4, 6, 8, 10, 12, 14], o=[14]),
+                bass='reese', chords='pad', lead='arp', desc='drum & bass: two-step breakbeat, reese bass'),
+    'poppunk': dict(bpm=168, prog=[('C', ''), ('G', ''), ('A', 'm'), ('F', '')], scale=[0, 2, 4, 7, 9],
+                    alt=[[('G', ''), ('D', ''), ('E', 'm'), ('C', '')]],
+                    kit=dict(k=[0, 4, 8, 12], s=[2, 6, 10, 14], h=[0, 2, 4, 6, 8, 10, 12, 14]),
+                    bass='pluck8', chords='guitar', lead='arp', desc='pop-punk skate beat, open power chords'),
+    'synthwave': dict(bpm=108, prog=[('A', 'm'), ('F', ''), ('C', ''), ('G', '')], scale=[0, 3, 5, 7, 10],
+                      alt=[[('D', 'm'), ('A#', ''), ('F', ''), ('C', '')]],
+                      kit=dict(k=[0, 8], s=[4, 12], c=[4, 12], h=[2, 6, 10, 14]),
+                      bass='arp', chords='pad', lead='arp', desc='80s retro: gated snare, 16th arp bass, lush pads'),
+    'boombap': dict(bpm=90, prog=[('D', 'm7'), ('G', '7'), ('C', 'maj7'), ('A', 'm7')], scale=[0, 3, 5, 7, 10],
+                    alt=[[('E', 'm7'), ('A', 'm7'), ('D', 'm7'), ('G', '7')]],
+                    kit=dict(k=[0, 7, 10], k2=[0, 3, 10], s=[4, 12], h=[0, 2, 4, 6, 8, 10, 12, 14], swing=0.18),
+                    bass='sub', chords='rhodes', lead=None, desc='hip-hop boom bap: swung hats, Rhodes chords'),
+    'edm': dict(bpm=128, prog=[('F', ''), ('G', ''), ('A', 'm'), ('A', 'm')], scale=[0, 2, 4, 7, 9],
+                alt=[[('C', ''), ('G', ''), ('A', 'm'), ('F', '')]],
+                kit=dict(k=[0, 4, 8, 12], c=[4, 12], h=[], o=[2, 6, 10, 14]),
+                bass='sub', chords='supersaw', lead='arp', desc='big-room EDM: four-on-the-floor, supersaw drops'),
+    'reggaeton': dict(bpm=96, prog=[('A', 'm'), ('F', ''), ('C', ''), ('G', '')], scale=[0, 3, 5, 7, 10],
+                      alt=[[('C', 'm'), ('G#', ''), ('D#', ''), ('A#', '')]],
+                      kit=dict(k=[0, 4, 8, 12], s=[3, 6, 11, 14], h=[0, 2, 4, 6, 8, 10, 12, 14]),
+                      bass='808s', chords='pluck', lead='arp', desc='dembow groove, short 808s, plucked chords'),
+    'phonk': dict(bpm=130, prog=[('C#', 'm'), ('C#', 'm'), ('A', ''), ('B', '')], scale=[0, 3, 5, 7, 10],
+                  alt=[[('F', 'm'), ('C#', ''), ('D#', ''), ('C', '')]],
+                  kit=dict(k=[0, 3, 6, 10], s=[8], c=[8], h=[0, 2, 4, 6, 8, 10, 12, 14]),
+                  bass='808s', chords='pad', lead='cowbell', desc='drift phonk: cowbell melody, distorted 808'),
 }
 CHORD = {'': [0, 4, 7], 'm': [0, 3, 7], 'm7': [0, 3, 7, 10], '7': [0, 4, 7, 10], 'maj7': [0, 4, 7, 11]}
 
@@ -138,6 +179,28 @@ def bass808(f0, f1, dur):
     return np.tanh(2.2 * x) * env(n, 0.003, 0.9, 0.0, 0.08, hold=dur - 0.08)
 
 
+def reese(f, dur):
+    n = int(dur * SR); x = saw(f, n) + saw(f * 1.007, n, 0.4) + saw(f * 0.993, n, 0.7)
+    lfo = 300 + 250 * (1 + np.sin(2 * np.pi * 0.5 * np.arange(n) / SR))
+    y = np.zeros(n); seg = SR // 50
+    for i in range(0, n, seg):                           # slowly moving low-pass = the reese "growl"
+        y[i:i + seg] = lp(x[i:i + seg], float(lfo[i]))
+    return np.tanh(1.8 * y / 3) * env(n, 0.01, 10, 1.0, 0.05, hold=dur - 0.05)
+
+
+def cowbell(f, dur=0.25):
+    n = int(dur * SR); t = np.arange(n) / SR
+    x = np.sign(np.sin(2 * np.pi * f * t)) + np.sign(np.sin(2 * np.pi * f * 1.48 * t))
+    return lp(hp(x, 400), 6000) * np.exp(-t / 0.07) * 0.5
+
+
+def rhodes(freqs, dur):
+    n = int(dur * SR); t = np.arange(n) / SR; x = np.zeros(n)
+    for f in freqs:
+        x += np.sin(2 * np.pi * f * t + 0.6 * np.sin(2 * np.pi * f * 2 * t) * np.exp(-t / 0.4))
+    return x / len(freqs) * env(n, 0.004, 1.2, 0.25, 0.1, hold=dur - 0.1) * (1 + 0.15 * np.sin(2 * np.pi * 4.5 * t))
+
+
 def arrange(seconds, bar):
     bars = math.ceil(seconds / bar)
     secs = [('intro', 2)]; left = bars - 4; k = 0
@@ -150,10 +213,66 @@ def arrange(seconds, bar):
     return secs
 
 
-def render(style, seconds, bpm, sections, seed):
+def generic_drums(T, kit, kind, b, tb, beat, K, SN, CL, HC, HO):
+    sw = kit.get('swing', 0.0)
+    for st in range(16):
+        ts = tb + st * beat / 4 + (sw * beat / 4 if st % 2 else 0)
+        if kind not in ('intro', 'build') and st in (kit.get('k2', kit['k']) if b % 2 else kit['k']):
+            T.add('drums', ts, K, 0.95)
+        if kind not in ('intro', 'build') and st in kit.get('s', []):
+            T.add('drums', ts, SN, 0.75)
+        if kind not in ('intro', 'build') and st in kit.get('c', []):
+            T.add('drums', ts, CL, 0.6)
+        if st in kit.get('h', []):
+            T.add('drums', ts, HC, 0.2 if kind != 'intro' else 0.12)
+        if kind != 'intro' and st in kit.get('o', []):
+            T.add('drums', ts, HO, 0.25)
+
+
+def generic_bass(T, kind_b, kit, kind, b, tb, beat, bar, rm):
+    if kind_b == 'reese':
+        T.add('bass', tb, reese(hz(rm - 12), bar / 2), 0.5); T.add('bass', tb + bar / 2, reese(hz(rm - 12 + (7 if b % 2 else 0)), bar / 2), 0.5)
+    elif kind_b == 'pluck8':
+        for st in range(8):
+            T.add('bass', tb + st * beat / 2, pluck(hz(rm), beat / 2 * 0.95, 900), 0.55)
+    elif kind_b == 'arp':
+        for st in range(16):
+            T.add('bass', tb + st * beat / 4, pluck(hz(rm + (12 if st % 2 else 0)), beat / 4 * 0.9, 1200), 0.45)
+    elif kind_b == 'sub':
+        for st in (kit.get('k2', kit['k']) if b % 2 else kit['k']):
+            T.add('bass', tb + st * beat / 4, pluck(hz(rm), beat * 0.9, 600), 0.6)
+    elif kind_b == '808s':
+        for st in (kit.get('k2', kit['k']) if b % 2 else kit['k']):
+            T.add('bass', tb + st * beat / 4, bass808(hz(rm), hz(rm), beat * 0.7), 0.6)
+
+
+def generic_chords(T, kind_c, kind, tb, beat, bar, rm, cm):
+    fr = [hz(m) for m in cm]
+    if kind_c == 'guitar':
+        if kind in ('main', 'drop', 'build'):
+            for st in range(8):
+                T.add('chords', tb + st * beat / 2, guitar(rm + 12, beat / 2, mute=kind != 'drop'), 0.3)
+        else:
+            T.add('chords', tb, guitar(rm + 12, bar, mute=False), 0.3)
+    elif kind_c == 'rhodes':
+        T.add('chords', tb, rhodes(fr, beat * 2.5), 0.45); T.add('chords', tb + beat * 2.5, rhodes(fr, beat * 1.5), 0.3)
+    elif kind_c == 'pluck':
+        for st in (0, 3, 6, 10, 12):
+            T.add('chords', tb + st * beat / 4, sum(pluck(f * 2, beat * 0.3, 3000) for f in fr) / len(fr), 0.4)
+    elif kind_c == 'supersaw' and kind == 'drop':
+        for st in (2, 6, 10, 14):
+            T.add('chords', tb + st * beat / 4, pad([f * 2 for f in fr], beat * 0.45, 6000), 0.5)
+        T.add('chords', tb, pad(fr, bar, 2500), 0.2)
+    else:
+        T.add('chords', tb, pad(fr, bar, 1200 if kind == 'intro' else 2200), 0.3)
+
+
+def render(style, seconds, bpm, sections, seed, variant=0, key=0):
+    """variant 0 = the style's main progression, 1.. = its alternatives; key = transpose in semitones."""
     global rng
     rng = np.random.default_rng(seed)
-    S = STYLES[style]; beat = 60.0 / bpm; bar = 4 * beat
+    S = dict(STYLES[style]); progs = [S['prog']] + S.get('alt', []); S['prog'] = progs[variant % len(progs)]
+    beat = 60.0 / bpm; bar = 4 * beat; kit = S.get('kit')
     if not sections:
         sections = arrange(seconds, bar)
     total = sum(b for _, b in sections) * bar
@@ -166,7 +285,7 @@ def render(style, seconds, bpm, sections, seed):
         for b in range(nb):
             tb = t0 + b * bar
             root, q = S['prog'][bar_i % len(S['prog'])]; bar_i += 1
-            rm = 40 + NOTE[root]                                   # bass octave (E2 = 40)
+            rm = 40 + (NOTE[root] + key) % 12                      # bass octave (E2 = 40), transposed
             cm = [rm + 12 + iv for iv in CHORD[q]]
             full = kind in ('main', 'drop'); hot = kind == 'drop'
             # ---------------- drums ----------------
@@ -190,6 +309,8 @@ def render(style, seconds, bpm, sections, seed):
                         T.add('drums', ts, HO, 0.28)
                     elif kind != 'intro':
                         T.add('drums', ts, HC, 0.12 + 0.06 * (s % 2 == 0))
+            elif kit:
+                generic_drums(T, kit, kind, b, tb, beat, K, SN, CL, HC, HO)
             else:  # trap: half-time, kick pattern, clap on beat 3, rolling hats
                 kpat = [0, 6, 10] if b % 2 == 0 else [0, 3, 10, 14]
                 for s in range(16):
@@ -208,7 +329,10 @@ def render(style, seconds, bpm, sections, seed):
                     T.add('drums', tb + r * beat / 4, SN, 0.25 + 0.04 * r)
                 T.add('fx', tb, riser(bar), 0.6)
             # ---------------- bass ----------------
-            if kind != 'intro' or style == 'rock':
+            if kit:
+                if kind != 'intro':
+                    generic_bass(T, S['bass'], kit, kind, b, tb, beat, bar, rm)
+            elif kind != 'intro' or style == 'rock':
                 if style == 'rock':
                     for s in range(8):
                         T.add('bass', tb + s * beat / 2, pluck(hz(rm), beat / 2 * 0.95, 900), 0.55 if kind != 'intro' else 0.0)
@@ -219,7 +343,9 @@ def render(style, seconds, bpm, sections, seed):
                     T.add('bass', tb, bass808(hz(rm - 12 + 12), hz(rm - 12), bar * 0.48), 0.7)
                     T.add('bass', tb + bar / 2, bass808(hz(rm - 12), hz(rm - 12 + (3 if b % 2 else 0)), bar * 0.48), 0.6)
             # ---------------- chords ----------------
-            if style == 'rock':
+            if kit:
+                generic_chords(T, S['chords'], kind, tb, beat, bar, rm, cm)
+            elif style == 'rock':
                 if kind in ('main', 'drop', 'build'):
                     for s in range(8):
                         T.add('chords', tb + s * beat / 2, guitar(rm + 12, beat / 2, mute=not hot), 0.32)
@@ -235,7 +361,16 @@ def render(style, seconds, bpm, sections, seed):
             else:
                 T.add('chords', tb, pad([hz(m) for m in cm], bar, 1500), 0.3)
             # ---------------- lead ----------------
-            if hot or (kind == 'main' and style == 'funkhouse'):
+            if kit:
+                if hot and S['lead'] == 'cowbell' or kind == 'main' and S['lead'] == 'cowbell' and b % 2:
+                    for st in range(16):
+                        if motif[st % 8] % 2 == 0 or st % 4 == 0:
+                            T.add('lead', tb + st * beat / 4, cowbell(hz(rm + 36 + S['scale'][motif[st % 8]])), 0.35)
+                elif hot and S['lead'] == 'arp':
+                    for st in range(8):
+                        if (st + b) % 3 != 2:
+                            T.add('lead', tb + st * beat / 2, pluck(hz(rm + 24 + S['scale'][motif[st]]), beat / 2, 5000, 0.006), 0.22)
+            elif hot or (kind == 'main' and style == 'funkhouse'):
                 for s in range(8):
                     deg = S['scale'][motif[s]]
                     if (s + b) % 3 != 2:
@@ -243,8 +378,9 @@ def render(style, seconds, bpm, sections, seed):
         t0 += nb * bar
     # final hit
     T.add('drums', t0, K, 0.9); T.add('fx', t0, CR, 0.8)
-    T.add('chords', t0, guitar(40 + NOTE[S['prog'][0][0]] + 12, 2.5, mute=False) if style == 'rock'
-          else pad([hz(40 + NOTE[S['prog'][0][0]] + 12 + iv) for iv in CHORD[S['prog'][0][1]]], 2.5), 0.35)
+    r0 = 40 + (NOTE[S['prog'][0][0]] + key) % 12
+    T.add('chords', t0, guitar(r0 + 12, 2.5, mute=False) if style in ('rock', 'poppunk')
+          else pad([hz(r0 + 12 + iv) for iv in CHORD[S['prog'][0][1]]], 2.5), 0.35)
     # ---------------- mix ----------------
     g = dict(drums=1.0, bass=0.9, chords=0.7, lead=0.55, fx=0.5)
     L = np.zeros(T.n); R = np.zeros(T.n)
@@ -279,11 +415,18 @@ if __name__ == '__main__':
     ap.add_argument('out'); ap.add_argument('--style', default='rock', choices=list(STYLES))
     ap.add_argument('--seconds', type=float, required=True); ap.add_argument('--bpm', type=float)
     ap.add_argument('--sections'); ap.add_argument('--seed', type=int, default=3); ap.add_argument('--lufs', type=float, default=-14)
+    ap.add_argument('--variant', type=int, default=0, help='0 = main chord progression, 1.. = alternatives')
+    ap.add_argument('--key', type=int, default=0, help='transpose by N semitones (-6..6)')
+    if '--list' in sys.argv:
+        for k, v in STYLES.items():
+            print(f"{k:10} {v['bpm']:3} BPM  {1 + len(v.get('alt', []))} progressions  {v['desc']}")
+        sys.exit(0)
     a = ap.parse_args()
     secs = [(s.split(':')[0], int(s.split(':')[1])) for s in a.sections.split(',')] if a.sections else None
     bpm = a.bpm or STYLES[a.style]['bpm']
-    mix, secs = render(a.style, a.seconds, bpm, secs, a.seed)
+    mix, secs = render(a.style, a.seconds, bpm, secs, a.seed, a.variant, a.key)
     master(mix, a.out, a.lufs)
-    info = dict(out=a.out, style=a.style, bpm=bpm, bar_s=240 / bpm, seed=a.seed, sections=secs, seconds=len(mix) / SR)
+    info = dict(out=a.out, style=a.style, bpm=bpm, bar_s=240 / bpm, seed=a.seed, variant=a.variant, key=a.key,
+                sections=secs, seconds=len(mix) / SR)
     json.dump(info, open(os.path.splitext(a.out)[0] + '.json', 'w'), indent=1)   # sidecar: check.py compares bpm
     print(json.dumps(info))
