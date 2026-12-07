@@ -169,6 +169,15 @@ Commit `assets/*` to `Videos\<Project>\` (split files over 20 MB; reassemble; md
 and `pc/*` to `Videos\<Project>\_build\` (keep its `scripts\` and `assets\` subfolders). Also commit
 `scripts/verify.sh` and the approved preview(s) to `Videos\<Project>\`.
 
+### 5b. Final with ffmpeg on the GPU (landscape; preferred on the PC)
+`python scripts/final.py edit1.json C:\Videos\<Project>\<name>_4K.mp4 --originals <4K folder>` renders
+every play from the 4K original (NVDEC, the same grade chain as the preview) and the animated card layers,
+HEVC Main10 NVENC VBR 70/100 Mbps, AAC 320, joined frame-exactly. Aug 19: 1:59 in about 5 minutes, where the
+FilmCraft export of the same edit was still at 75 % after 45 minutes. Verify with
+`REF=<preview> bash verify.sh <final> <frames> <times>`: on fast POV motion SSIM vs the 720p preview can
+drop to ~0.55 while the frames match; look at the CHECK frames side by side before worrying.
+Build the FilmCraft project (step 6) only when the user wants to tweak the edit by hand, and for Shorts.
+
 ### 6. Build the FilmCraft project (Windows shell)
 `powershell -ExecutionPolicy Bypass -File C:\Users\JustasPranauskis\Videos\<Project>\_build\build.ps1`
 It checks the card and originals, checks space on C: and copies the originals there if they fit, creates
@@ -214,6 +223,7 @@ delete N items" count matches → Yes. FilmCraft must not have those files open.
 - `render.py assets` cards read the 4K originals (`originals_dir`), so the footage folder must be present.
 - `build.ps1` import failed with "expected value at line 1 column 1": Windows PowerShell 5.1 wrote
   import.jsonl with a UTF-8 BOM. Fixed in `fc_cli.py` (WriteAllLines, no BOM).
+- FilmCraft exports of 10-bit 4K originals are slow on the laptop (> 45 min for 2 min): use `final.py`.
 - Export `exec file.exportMedia '{json}'` failed under Windows PowerShell 5.1 ("key must be a string"):
   the export script now writes a one-line `.jsonl` per sequence and calls `run`. Landscape exports are
   named `<name>_4K.mp4`, like the Nov 25 upload.
