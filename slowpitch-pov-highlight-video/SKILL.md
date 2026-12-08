@@ -204,6 +204,21 @@ When plays are lengthened later, re-run with the same seed and more `--seconds`.
 when cards must land on section starts (bar = 240/bpm s). For several Shorts, render one track and give
 each Short a different `music.start` on a bar line.
 
+**Ready-made tracks** (YouTube Audio Library "Attribution not required", Suno / Udio tracks the user made,
+any track the user supplies, usually in `C:\Videos\Music`): use one instead of `music.py` when the user
+asks for it or has put tracks there. Never download or use music the user did not choose or that has no
+license for YouTube. Then:
+```bash
+python $S/track.py "<track>.mp3" music.wav [--bpm N] [--from S] [--title T --artist A --license L --credit "..."]
+```
+It finds the beat grid (librosa), cuts the track so t=0 is a downbeat, normalises to -14 LUFS and writes
+`music.json` (bpm, section_starts by energy) like `music.py`, so `check.py`, cuts on the beat and Shorts
+`music.start` work unchanged. Check its `grid_error_ms` (under ~15 ms) and that the BPM is plausible
+(pass `--bpm` if it is halved or doubled). `--credit` only for tracks whose license requires a credit
+(youtube.py then adds that one line; otherwise still no music line). YouTube Audio Library tracks are only
+promised safe on YouTube: say so if the video also goes to TikTok. Log the track in `history.md`
+(style `library: <title>`) so it isn't reused.
+
 ### 4. Grade + preview → approval
 ```bash
 python $S/check.py edit1.json [edit2.json ...]           # render.py refuses to run while problems remain

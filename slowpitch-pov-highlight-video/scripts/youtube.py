@@ -28,7 +28,7 @@ bat on the plate, ball in the glove, a face), never a wide field: pick the frame
 sharpness (variance of the Laplacian at 640x360) is printed; under SHARP_MIN it warns (a 720p proxy
 frame always scores low: judge on the 4K original). Look at the result.
 """
-import glob, os, subprocess, sys
+import glob, json, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw
 from common import load, proxy, clip_name, font, ctext, GREEN
@@ -147,6 +147,10 @@ def main(path):
     ch, why = (([], 'Shorts have no chapters') if short else chapters(e))
     if ch:
         lines += ['Chapters:'] + [f'{ts(t)} {n}' for t, n in ch] + ['']
+    side = os.path.splitext(os.path.join(e['_dir'], e['music']['wav']))[0] + '.json'
+    credit = json.load(open(side)).get('credit', {}).get('text') if os.path.exists(side) else None
+    if credit:                         # only when a track's license requires it (track.py --credit)
+        lines += [credit, '']
     lines += ['#slowpitch #softball #KaunasSlowpitch' + (' #shorts' if short else '')]
     tags = y.get('tags', ['slowpitch', 'softball', 'Kaunas Slowpitch', 'slowpitch softball', 'POV', 'Lithuania', 'action camera'])
     specs = y.get('thumbs') or [y.get('thumb', {})]
