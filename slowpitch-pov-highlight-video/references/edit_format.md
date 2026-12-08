@@ -33,7 +33,8 @@ explanations only: real edit files are plain JSON without comments.
     "title": "Warsaw Slowpitch Tournament 2026 | Kaunas Slowpitch POV",
     "description": "Our weekend at the Warsaw tournament, from the player's eyes.",
     "tags": ["slowpitch", "softball", "Kaunas Slowpitch"],
-    "thumb": {"clip": "0014", "time": 18.2, "title": "WARSAW 2026", "sub": "AFTERMOVIE"}
+    "thumb": {"clip": "0014", "time": 18.2, "title": "WARSAW 2026", "sub": "AFTERMOVIE",
+              "x": 0.4, "exact": false}   // from the 4K original, sharpest frame within +-0.6 s; x = Short crop centre
   }
 }
 ```

@@ -43,6 +43,8 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
      lightly blurred, slow push-in, dissolve in from the last play, fade to black.
    - **Section cards** (one word per drill: WARM-UP, LONG TOSS, BATTING, FIELDING, TEE WORK) only in long
      videos (~3 min, like the Nov 25 one). For a ~2 min video the user wants **opening and closing cards only**.
+     In between (Aug 26: 2:24, drills switching back and forth between fielding and batting) opening and
+     closing only was used and uploaded as is.
    - Smooth transitions: text rises in line by line, rule grows, text fades before the cut, dissolves.
 7. **Cleanup only on request**, after confirming which items (working files / copied originals / raw
    footage / final videos). The final video is deleted only if explicitly chosen.
@@ -56,8 +58,12 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
   1440×2560 final (1080×1920 preview), **up to 60 s each** (the user prefers short ones; YouTube allows up
   to 3 min, so only go longer when the user asks, via `max_seconds` in the edit file). For a game, make 2–3
   Shorts: batting, fielding, recap with the handshake line at the end.
-  For a training, 2 Shorts of **~30 s** each (the user cut 45 s ones to 30 s): e.g. LONG TOSS (best catches)
-  and BATTING & FIELDING (swings + best fielding plays), sharing the main video's track at different `music.start`.
+  For a training, Shorts of **~30 s** each (the user cut 45 s ones to 30 s), sharing the main video's track at
+  different `music.start`. A short session (Aug 19, 16 min of footage) gives 2: e.g. LONG TOSS (best catches)
+  and BATTING & FIELDING. A long one gives **as many as it has distinct drills / light** (the user asked for
+  "as many as it looks like"): Aug 26 (39 min) made 4: GOLDEN HOUR / LONG TOSS, AT THE PLATE / BATTING,
+  UNDER THE LIGHTS / FIELDING, NIGHT FIELDING / GROUNDERS & FLY BALLS. Plays may appear in both the main
+  video and a Short. File names: `<name>_ShortN_<Words>.mp4`.
 - Length: a training video uses every good play (Aug 19: 21 plays, 1:59; Nov 25: 3:16). A tournament
   aftermovie uses the best plays per game with a card per game (the cards also become YouTube chapters).
 - Only ask when the session is ambiguous (which date/clips) or the user names something you can't find.
@@ -141,9 +147,13 @@ python $S/check.py edit1.json [edit2.json ...]           # render.py refuses to 
 python $S/grade.py stats edit1.json [edit2.json ...]      # colorstats.json (play clips + card backgrounds)
 python $S/render.py preview edit1.json                    # out/<name>_preview.mp4 (animated cards included)
 bash $S/verify.sh out/<name>_preview.mp4 <frames> 1 3 5 ...   # frames, loudness, frame sheet
-python $S/youtube.py edit1.json [...]                     # out/<name>_youtube.md + out/<name>_thumb.jpg
+python $S/youtube.py edit1.json [...]                     # out/<name>_youtube.md + out/<name>_thumb.jpg (from 4K)
 ```
-Look at the sheet: plays complete (catch + throw visible), crop keeps the action, titles readable. Also
+Look at the sheet: plays complete (catch + throw visible), crop keeps the action, titles readable.
+Look at every thumbnail too: it must be sharp (the user rejected blurry ones). `youtube.py` grabs it from
+the 4K original and takes the sharpest frame within ±0.6 s of `thumb.time`; pick a moment where the camera
+is still (ball in the sky, ball on the plate, a floodlit field), set `thumb.x` so a Short's 9:16 crop keeps
+the ball / glove, and `"exact": true` to force the time. Also
 pull one frame from the middle of each card and the last frame of each catch-and-throw play. Attach a 540p
 copy of the preview(s) and the thumbnail with a short summary (plays, length, music) and the proposed
 YouTube title. **Wait for approval.** Apply feedback in the edit file, re-run `grade.py stats` if cards or
@@ -177,6 +187,11 @@ attach `<name>_youtube.md` (title, description with chapters, tags) and the thum
 Re-rendering needs the originals, `_proxies\` and `_work\`. Offer cleanup.
 
 ### 8. Cleanup (only when asked)
+The user's routine once everything is uploaded ("everything is uploaded, clean it up"): the finals go to
+`D:\Uploaded videos\{Long Form videos,Shorts}` and `C:\Videos` ends up empty (Aug 19 and Aug 26). Writing to
+D: is blocked by the auto-mode safety check: delete what is on C: except the finals, then ask whether to
+move the finals to D: (the user may approve the prompt, or move them) or delete them. Raw footage in
+`D:\videos to edit` stays unless the user names it.
 Ask which items to delete (multi-select): working files (`_work\assets`, `out\`, `_chk`), proxies
 (`_proxies\`), copied originals (`source\`), raw footage on the card or SSD, final videos. Delete on C:
 only what was confirmed. SD card: Explorer → `D:\DCIM\DJI_001` → "…" → Select all (or click specific
@@ -197,3 +212,7 @@ files) → Delete → check that the "permanently delete N items" count matches 
 - Card background from a clip no play uses crashed the grade: `grade.py stats` now measures card clips too.
 - Corrupt clips can hang decoders: skip damaged files.
 - Clips under ~1 s break contact sheets: skip them.
+- Blurry thumbnails (Aug 26): `youtube.py` used the 720p proxy and the middle of a play (fast POV motion).
+  It now reads the 4K original and picks the sharpest nearby frame; still look at each one.
+- Dusk footage between sunset and the floodlights (Aug 26 clips 0029–0030) is too dark to use even with the
+  grade's maximum gamma (1.5): leave it out and say so. Floodlit footage grades fine.
