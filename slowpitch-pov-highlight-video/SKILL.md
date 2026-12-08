@@ -195,7 +195,11 @@ python $S/music.py music.wav --style <style> --seconds <total+8> [--variant N] [
 Styles: rock (120), funkhouse (124), trap (140), dnb (174), poppunk (168), synthwave (108), boombap (90),
 edm (128), reggaeton (96), phonk (130). `--list` marks the recently used ones; `music.py` refuses them
 (new style every video) unless the user asked for a repeat (`--allow-repeat`). Match the style to the
-footage. Plan the sections so the drop lands on the best play. It writes `music.json` next to the WAV; `check.py` compares the edit's `bpm` with it.
+footage. Plan the sections so the drop lands on the best play.
+The generator writes songs, not loops (rewritten 2026-12-08 after "it sounds very monotonic"): intro with
+an opening filter, verse, build with a snare roll and a silent beat, drop with the chorus melody on a
+second progression, breakdown, build, drop, ..., ending on a drop. `music.json` lists `section_starts`
+(seconds): start each Short's `music.start` at a drop and put the opening card on the intro / verse. It writes `music.json` next to the WAV; `check.py` compares the edit's `bpm` with it.
 When plays are lengthened later, re-run with the same seed and more `--seconds`. Pass explicit `--sections`
 when cards must land on section starts (bar = 240/bpm s). For several Shorts, render one track and give
 each Short a different `music.start` on a bar line.
