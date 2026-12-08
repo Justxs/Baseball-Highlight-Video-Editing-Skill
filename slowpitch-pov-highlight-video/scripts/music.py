@@ -13,6 +13,8 @@ and key 0 sound exactly as before. --variant picks an alternative chord progress
 Without --sections the arrangement is built automatically to cover --seconds: intro 2 bars, then
 main/build/drop blocks, outro 2 bars. Card positions can be matched by passing explicit sections.
 Output: 48 kHz stereo 24-bit WAV, two-pass loudness-normalised to --lufs (default -14), true peak -1 dBTP.
+A new style every video (the user's rule): the style must not be one of the last RECENT different styles in
+references/history.md; --allow-repeat overrides (only when the user asks for a style again).
 """
 import argparse, math, os, subprocess, json, sys, tempfile
 import numpy as np
@@ -398,6 +400,27 @@ def render(style, seconds, bpm, sections, seed, variant=0, key=0):
     return mix, sections
 
 
+HISTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'references', 'history.md')
+RECENT = 4
+
+
+def recent_styles(path=HISTORY, n=RECENT):
+    """The last n different styles in the history table, newest first."""
+    seen = []
+    if not os.path.exists(path):
+        return seen
+    for line in open(path, encoding='utf-8'):
+        cells = [c.strip() for c in line.strip().strip('|').split('|')]
+        if len(cells) < 4 or cells[0].startswith('Date') or set(cells[0]) <= set('-: '):
+            continue
+        st = cells[3].lower().replace('-', '').replace(' house', 'house').split(' ')[0].strip(',(')
+        if st in STYLES:
+            if st in seen:
+                seen.remove(st)
+            seen.insert(0, st)
+    return seen[:n]
+
+
 def master(mix, out, lufs):
     tmp = tempfile.mktemp(suffix='.wav')
     wavfile.write(tmp, SR, (mix * 32767).astype(np.int16))
@@ -417,11 +440,19 @@ if __name__ == '__main__':
     ap.add_argument('--sections'); ap.add_argument('--seed', type=int, default=3); ap.add_argument('--lufs', type=float, default=-14)
     ap.add_argument('--variant', type=int, default=0, help='0 = main chord progression, 1.. = alternatives')
     ap.add_argument('--key', type=int, default=0, help='transpose by N semitones (-6..6)')
+    ap.add_argument('--allow-repeat', action='store_true', help='allow a style used in the last few videos')
     if '--list' in sys.argv:
+        rec = recent_styles()
         for k, v in STYLES.items():
-            print(f"{k:10} {v['bpm']:3} BPM  {1 + len(v.get('alt', []))} progressions  {v['desc']}")
+            print(f"{k:10} {v['bpm']:3} BPM  {1 + len(v.get('alt', []))} progressions  {v['desc']}"
+                  + ('   (used recently)' if k in rec else ''))
+        print('recent, newest first:', ', '.join(rec) or '-')
         sys.exit(0)
     a = ap.parse_args()
+    rec = recent_styles()
+    if a.style in rec and not a.allow_repeat:
+        sys.exit(f"{a.style} was used recently ({', '.join(rec)}, newest first): pick another style "
+                 f"(the user wants a new one each video) or pass --allow-repeat if they asked for it")
     secs = [(s.split(':')[0], int(s.split(':')[1])) for s in a.sections.split(',')] if a.sections else None
     bpm = a.bpm or STYLES[a.style]['bpm']
     mix, secs = render(a.style, a.seconds, bpm, secs, a.seed, a.variant, a.key)

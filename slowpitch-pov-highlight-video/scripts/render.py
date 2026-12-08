@@ -7,7 +7,7 @@
 Needs colorstats.json (grade.py stats) next to the edit file.
 """
 import json, os, re, subprocess, sys, tempfile
-from common import load, validate, proxy, clip_name, FPS, short_overlay
+from common import load, validate, proxy, clip_name, FPS, short_overlay, text_overlay, pieces, out_len, HOOK_S, LABEL_S
 from grade import chain
 
 
@@ -21,9 +21,11 @@ def x264(out, crf, preset='veryfast'):
 
 
 def music(e, out, codec):
-    """Music excerpt for the whole timeline: from music.start, 1.5 s fade-out, two-pass -14 LUFS."""
+    """Music excerpt for the whole timeline: from music.start, 1.5 s fade-out (a looping Short: a 0.08 s
+    declick only, so the replay continues the groove), two-pass -14 LUFS."""
     m = e['music']; src = os.path.join(e['_dir'], m['wav']); d = e['duration']
-    pre = f"atrim={m.get('start', 0)}:{m.get('start', 0) + d},asetpts=PTS-STARTPTS,afade=t=out:st={d - 1.5}:d=1.5"
+    fo = 0.08 if (e['format'] == 'short' and e.get('loop', True)) else 1.5   # a looping Short cuts on the bar
+    pre = f"atrim={m.get('start', 0)}:{m.get('start', 0) + d},asetpts=PTS-STARTPTS,afade=t=out:st={d - fo}:d={fo}"
     r = subprocess.run(['ffmpeg', '-hide_banner', '-i', src, '-af', pre + ',loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json',
                         '-f', 'null', '-'], capture_output=True, text=True).stderr
     j = json.loads(r[r.rindex('{'):r.rindex('}') + 1])
@@ -32,14 +34,95 @@ def music(e, out, codec):
     run(['ffmpeg', '-v', 'error', '-y', '-i', src, '-af', af, '-ar', '48000', *codec, out])
 
 
-def short_filter(g, W, H):
-    """Vertical Short layout (filter_complex, inputs: [0] footage, [1] title overlay PNG): blurred, dimmed
-    full-height background + the 4:5 centre of the frame, 1350/1920 of the height, + header/footer titles."""
+def short_filter(g, W, H, src='[0:v]', pre='fps=30000/1001,', layout='classic', cx=0.5):
+    """Vertical Short layout (filter_complex; [1:v] = the title overlay PNG) -> [o].
+    classic: blurred, dimmed full-height background + the 4:5 centre of the frame, 1350/1920 of the height.
+    full:    a 9:16 window of the frame at full height, centred at cx (fraction of the width), no bars."""
+    if layout == 'full':
+        return (f"{src}{pre}{g},crop=ih*9/16:ih:max(0\\,min(iw-ih*9/16\\,iw*{cx:.4f}-ih*9/32)):0,"
+                f"scale={W}:{H}:flags=lanczos[v];[v][1:v]overlay=0:0[o]")
     fgh = round(H * 1350 / 1920); top = (H - fgh) // 2
-    return (f"[0:v]fps=30000/1001,{g},format=rgb24,split[a][b];"
+    return (f"{src}{pre}{g},format=rgb24,split[a][b];"
             f"[a]scale=-2:{H}:flags=bicubic,crop={W}:{H},gblur=sigma={W / 36:.0f},eq=brightness=-0.12:saturation=0.8[bg];"
             f"[b]crop=ih*0.8:ih:(iw-ih*0.8)/2:0,scale={W}:{fgh}:flags=lanczos[fg];"
             f"[bg][fg]overlay=0:{top}[v];[v][1:v]overlay=0:0[o]")
+
+
+def play_graph(e, it, g, W, H, n_inputs, src_wh):
+    """filter_complex for one play -> [f]. Input [0:v] = the source seeked to it['start']; for a Short [1:v] =
+    the title overlay; inputs from n_inputs on = text overlays (label / hook) as listed by text_layers().
+    Order: speed pieces (trim + setpts + concat, so 0.5x from the 59.94 fps originals keeps every frame)
+    -> 29.97 fps -> grade -> landscape crop -> zoom (static crop, or a push-in with zoompan) -> layout -> text.
+    Returns (graph, layers)."""
+    short = e['format'] == 'short'; n = it['frames']
+    pc = pieces(it, n / FPS); parts = []; cur = '[0:v]'
+    if any(abs(f - 1) > 1e-6 for _, _, f in pc):
+        k = len(pc); s0 = it['start']
+        parts.append('[0:v]split=%d%s' % (k, ''.join(f'[s{i}]' for i in range(k))) if k > 1 else '[0:v]null[s0]')
+        for i, (a, b, f) in enumerate(pc):
+            end = '' if i == k - 1 else f':end={b - s0:.4f}'
+            parts.append(f"[s{i}]trim=start={a - s0:.4f}{end},setpts=(PTS-STARTPTS)/{f:.4f}[q{i}]")
+        parts.append(''.join(f'[q{i}]' for i in range(k)) + f'concat=n={k}:v=1:a=0[sp]'); cur = '[sp]'
+    vf = f"fps=30000/1001,{g}"
+    c = it.get('crop', 0.0)
+    if c and not short:
+        vf += f",crop=iw*{1 - c}:ih*{1 - c}:iw*{c}:ih*{c / 2}"
+    z = it.get('zoom')
+    if z:
+        zx, zy, z0 = z.get('x', 0.5), z.get('y', 0.5), z.get('z', 1.0); z1 = z.get('to', z0)
+        sw, sh = src_wh
+        if c and not short:
+            sw, sh = round(sw * (1 - c)), round(sh * (1 - c))
+        if abs(z1 - z0) < 1e-3:
+            if z0 > 1.001:
+                vf += (f",crop=iw/{z0:.4f}:ih/{z0:.4f}:max(0\\,min(iw-ow\\,iw*{zx:.4f}-ow/2)):"
+                       f"max(0\\,min(ih-oh\\,ih*{zy:.4f}-oh/2))")
+        else:          # slow push-in (or pull-out) over the whole segment
+            zz = f"{z0:.4f}+({z1 - z0:.4f})*min(on/{max(1, n - 1)}\\,1)"
+            vf += (f",zoompan=z='{zz}':x='max(0\\,min(iw-iw/zoom\\,iw*{zx:.4f}-iw/zoom/2))':"
+                   f"y='max(0\\,min(ih-ih/zoom\\,ih*{zy:.4f}-ih/zoom/2))':d=1:s={sw}x{sh}:fps=30000/1001")
+    if short:
+        g2 = short_filter(vf, W, H, src=cur, pre='', layout=e.get('layout', 'classic'), cx=it.get('cx', e.get('cx', 0.5)))
+        parts.append(g2.replace('[o]', '[t0]'))
+    else:
+        fl = ':flags=lanczos' if src_wh[0] >= 3000 else ''      # final from 4K: lanczos (as before); preview: bicubic
+        parts.append(f"{cur}{vf},scale={W}:{H}{fl}[t0]")
+    last = '[t0]'; layers = text_layers(e, it)
+    for j, (text, kind, t0, dur) in enumerate(layers):
+        idx = n_inputs + j
+        parts.append(f"[{idx}:v]format=rgba,fade=t=in:st={t0:.3f}:d=0.25:alpha=1,"
+                     f"fade=t=out:st={t0 + dur - 0.3:.3f}:d=0.3:alpha=1[l{j}]")
+        parts.append(f"{last}[l{j}]overlay=0:0:format=auto[t{j + 1}]"); last = f'[t{j + 1}]'
+    parts.append(f"{last}null[f]")
+    return ';'.join(parts), layers
+
+
+def text_layers(e, it):
+    """(text, kind, start s, seconds) text overlays of a play: the Shorts hook on the first play, and the
+    play's "label" (from label_at s into the segment; default: the start of its slow motion, else 0.4 s)."""
+    out = []; tl = e['timeline']; T = e.get('titles', {})
+    if e['format'] == 'short' and T.get('hook') and it is next((x for x in tl if 'clip' in x), None):
+        out.append((T['hook'], 'hook', 0.0, T.get('hook_s', HOOK_S)))
+    if it.get('label'):
+        if 'label_at' in it:
+            at = it['label_at']
+        elif it.get('slowmo'):
+            at = out_len(it, it['start'], it['slowmo'][0])
+        else:
+            at = 0.4
+        dur = min(LABEL_S, it['frames'] / FPS - at - 0.05)
+        if dur > 0.6:
+            out.append((it['label'], 'label', at, dur))
+    return out
+
+
+def overlay_inputs(e, it, W, H, td):
+    """ffmpeg input args for a play's text layers (PNGs looped at 29.97 fps)."""
+    args = []
+    for j, (text, kind, _, _) in enumerate(text_layers(e, it)):
+        p = os.path.join(td, f'txt{j}.png'); text_overlay(e, text, kind, W, H, p)
+        args += ['-loop', '1', '-framerate', '30000/1001', '-i', p]
+    return args
 
 
 def segment(e, it, out, W, H, final=False):
@@ -53,16 +136,18 @@ def segment(e, it, out, W, H, final=False):
             render_card(e, e['timeline'].index(it), W, H, out, final)
             return
         src = proxy(e, it['clip']); g = chain(e, clip_name(e, it['clip']))
+        ins = ['-ss', f"{it['start']:.3f}", '-i', src]
         if e['format'] == 'short':
-            ov = os.path.join(td, 'ov.png'); short_overlay(e, W, H, ov)
-            fc = short_filter(g, W, H)
-            run(['ffmpeg', '-v', 'error', '-y', '-ss', f"{it['start']:.3f}", '-i', src, '-i', ov, '-filter_complex', fc,
-                 '-map', '[o]', '-frames:v', str(n), *x264(out, 20, 'veryfast')])
-        else:
-            c = it.get('crop', 0.0)   # drop this fraction of the width from the left, keep 16:9
-            vf = f"fps=30000/1001,{g}" + (f",crop=iw*{1 - c}:ih*{1 - c}:iw*{c}:ih*{c / 2}" if c else '') + f",scale={W}:{H}"
-            run(['ffmpeg', '-v', 'error', '-y', '-ss', f"{it['start']:.3f}", '-i', src, '-vf', vf, '-frames:v', str(n),
-                 *x264(out, 20, 'veryfast')])
+            ov = os.path.join(td, 'ov.png'); short_overlay(e, W, H, ov); ins += ['-i', ov]
+        fc, _ = play_graph(e, it, g, W, H, 2 if e['format'] == 'short' else 1, size(src))
+        run(['ffmpeg', '-v', 'error', '-y', *ins, *overlay_inputs(e, it, W, H, td), '-filter_complex', fc,
+             '-map', '[f]', '-frames:v', str(n), *x264(out, 20, 'veryfast')])
+
+
+def size(src):
+    r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height',
+                        '-of', 'csv=p=0', src], capture_output=True, text=True).stdout.split(',')
+    return int(r[0]), int(r[1])
 
 
 def slug(s):

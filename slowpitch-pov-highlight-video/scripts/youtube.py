@@ -1,13 +1,20 @@
-"""YouTube publishing extras: title, description with chapters, tags and a thumbnail, per edit file.
+"""YouTube publishing extras: title options, description with chapters, tags and thumbnails, per edit file.
 
-  python3 youtube.py EDIT.json [EDIT2.json ...]     -> out/<name>_youtube.md + out/<name>_thumb.jpg
+  python3 youtube.py EDIT.json [EDIT2.json ...]
+      -> out/<name>_youtube.md + out/<name>_thumb.jpg (+ _thumb2.jpg, _thumb3.jpg with "thumbs")
 
 Optional "youtube" block in the edit file (everything has a default):
-  "youtube": {"title": "...", "description": "one or two lines on top", "tags": ["..."],
-              "thumb": {"clip": "0014", "time": 18.2, "title": "WARSAW 2026", "sub": "AFTERMOVIE",
-                        "x": 0.4, "exact": false}}
+  "youtube": {"titles": ["POV: 3 Games in One Day | Sigulda Slowpitch Tournament 2026", "...", "..."],
+              "description": "one line that sells the moment", "tags": ["..."],
+              "thumbs": [{"clip": "0014", "time": 18.2, "title": "DIVING CATCH", "sub": "SIGULDA 2026",
+                          "x": 0.4, "exact": false}, {...}, {...}]}
+"titles": 3 options, the first is the default (lead with the moment, keep place / year / Kaunas Slowpitch
+for search; "title" = one fixed title). "thumbs": up to 3 close-up options for YouTube's Test & Compare
+("thumb" = one). Thumbnail words: 2-3, the script warns above that. No music line in the description
+(the user's rule, 2026-12-08).
 
-Chapters (landscape only) come from the cards: each card starts a chapter named after its title. YouTube
+Chapters (landscape only) come from the cards: each card starts a chapter named after its "chapter" key or
+its title. A cold open before the first card belongs to the first chapter (it starts at 0:00). YouTube
 shows chapters only when the first is at 0:00, there are at least 3, and each is at least 10 s long; the
 script says when that is not met and leaves them out. The thumbnail is 1920x1080 for landscape and
 1080x1920 for Shorts (a cover image to pick in the Shorts upload), graded like the video, with the
@@ -16,7 +23,10 @@ Thumbnail frame (the user rejected blurry ones, 2026-12-08): it is taken from th
 (originals_dir; the 720p proxy only when the original is missing), and the sharpest frame within +-0.6 s
 of thumb.time is used (motion blur is common in POV footage) unless "exact": true. Shorts crop a 9:16
 window out of the 16:9 frame: "x" is its centre as a fraction of the width (default 0.5), so the ball /
-glove can be kept in view. Default frame: the middle of the longest play. Look at the result.
+glove can be kept in view. Default frame: the middle of the longest play. The user wants CLOSE-UPS (glove,
+bat on the plate, ball in the glove, a face), never a wide field: pick the frame for that. Each thumbnail's
+sharpness (variance of the Laplacian at 640x360) is printed; under SHARP_MIN it warns (a 720p proxy
+frame always scores low: judge on the 4K original). Look at the result.
 """
 import glob, os, subprocess, sys
 import numpy as np
@@ -29,12 +39,17 @@ def ts(sec):
     s = int(sec); return f'{s // 60}:{s % 60:02d}' if s < 3600 else f'{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}'
 
 
+SHARP_MIN = 500.0     # thumbnails the user accepted (2026-12-08) scored 960-3600; replaced ones 20-380
+
+
 def chapters(e):
     cards = [it for it in e['timeline'] if 'card' in it]
-    ch = [(it['t'], it['card'].get('title', '').title()) for it in cards]
+    ch = [(it['t'], it['card'].get('chapter') or it['card'].get('title', '').title()) for it in cards]
     if not ch:
         return [], 'no cards, so no chapters'
-    if ch[0][0] > 0.01:
+    if ch[0][0] < 10:              # a cold open belongs to the first chapter
+        ch[0] = (0.0, ch[0][1])
+    else:
         ch.insert(0, (0.0, 'Intro'))
     ends = [t for t, _ in ch[1:]] + [e['duration']]
     if len(ch) < 3:
@@ -60,6 +75,12 @@ def source(e, clip):
     return proxy(e, clip), clip_name(e, clip)
 
 
+def sharpness(raw_gray, W, H):
+    fr = np.frombuffer(raw_gray, np.uint8).reshape(-1, H, W).astype(np.float32)
+    lap = 4 * fr[:, 1:-1, 1:-1] - fr[:, :-2, 1:-1] - fr[:, 2:, 1:-1] - fr[:, 1:-1, :-2] - fr[:, 1:-1, 2:]
+    return lap.reshape(len(fr), -1).var(1)
+
+
 def sharpest(src, t, win=0.6):
     """Time of the sharpest frame (variance of the Laplacian) within t +- win, sampled at 10 fps."""
     W, H = 640, 360; t0 = max(0.0, t - win)
@@ -68,14 +89,11 @@ def sharpest(src, t, win=0.6):
     n = len(raw) // (W * H)
     if n == 0:
         return t
-    fr = np.frombuffer(raw[:n * W * H], np.uint8).reshape(n, H, W).astype(np.float32)
-    lap = 4 * fr[:, 1:-1, 1:-1] - fr[:, :-2, 1:-1] - fr[:, 2:, 1:-1] - fr[:, 1:-1, :-2] - fr[:, 1:-1, 2:]
-    return t0 + int(np.argmax(lap.reshape(n, -1).var(1))) / 10
+    return t0 + int(np.argmax(sharpness(raw[:n * W * H], W, H))) / 10
 
 
-def thumbnail(e, out):
+def thumbnail(e, out, th):
     short = e['format'] == 'short'; W, H = (1080, 1920) if short else (1920, 1080)
-    y = e.get('youtube', {}); th = y.get('thumb', {})
     if 'clip' in th:
         clip, t = th['clip'], th['time']
     else:
@@ -93,8 +111,10 @@ def thumbnail(e, out):
     vf = chain(e, name) + geo
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{t:.3f}', '-i', src, '-frames:v', '1', '-vf', vf,
                           '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
-    print(f'thumbnail: {os.path.basename(src)} @ {t:.2f}s')
     im = Image.frombytes('RGB', (W, H), raw).convert('RGBA')
+    sc = float(sharpness(np.asarray(im.convert('L').resize((640, 360))).tobytes(), 640, 360)[0])
+    print(f"thumbnail {os.path.basename(out)}: {os.path.basename(src)} @ {t:.2f}s, sharpness {sc:.0f}"
+          + ('  WARNING: soft, pick a stiller moment' if sc < SHARP_MIN else ''))
     shade = Image.new('RGBA', (W, H)); sd = ImageDraw.Draw(shade)
     for yy in range(H // 2, H):                       # darken the lower half so the title reads on any frame
         sd.line([(0, yy), (W, yy)], fill=(0, 0, 0, int(170 * (yy - H / 2) / (H / 2))))
@@ -102,6 +122,8 @@ def thumbnail(e, out):
     T = e.get('titles', {})
     title = th.get('title') or next((it['card']['title'] for it in e['timeline'] if 'card' in it), None) or T.get('title', 'KAUNAS SLOWPITCH')
     sub = th.get('sub') or T.get('sub') or ('KAUNAS SLOWPITCH' if title != 'KAUNAS SLOWPITCH' else '')
+    if len(title.split()) > 3:
+        print(f'WARNING: thumbnail title "{title}" has {len(title.split())} words; 2-3 read at phone size')
     if short:
         K = W / 1080
     big = round((190 if short else 120) * K) if len(title) <= 12 else round((150 if short else 100) * K)
@@ -115,24 +137,37 @@ def thumbnail(e, out):
 def main(path):
     e = load(path); y = e.get('youtube', {}); short = e['format'] == 'short'
     od = os.path.join(e['_dir'], 'out'); os.makedirs(od, exist_ok=True)
-    title = y.get('title') or e.get('title') or e['name'].replace('_', ' ')
-    if short and '#shorts' not in title.lower():
-        title = f'{title} #shorts'
-    if len(title) > 100:
-        print('WARNING: title over YouTube\'s 100 characters')
+    opts = y.get('titles') or [y.get('title') or e.get('title') or e['name'].replace('_', ' ')]
+    opts = [f'{t} #shorts' if short and '#shorts' not in t.lower() else t for t in opts]
+    for t in opts:
+        if len(t) > 100:
+            print(f'WARNING: title over YouTube\'s 100 characters: {t}')
+    title = opts[0]
     lines = [y.get('description', f"{e.get('title', e['name'].replace('_', ' '))}: Kaunas Slowpitch POV, filmed on a DJI action camera."), '']
     ch, why = (([], 'Shorts have no chapters') if short else chapters(e))
     if ch:
         lines += ['Chapters:'] + [f'{ts(t)} {n}' for t, n in ch] + ['']
-    lines += ['Music: original track made for this video (royalty-free).', '',
-              '#slowpitch #softball #KaunasSlowpitch' + (' #shorts' if short else '')]
+    lines += ['#slowpitch #softball #KaunasSlowpitch' + (' #shorts' if short else '')]
     tags = y.get('tags', ['slowpitch', 'softball', 'Kaunas Slowpitch', 'slowpitch softball', 'POV', 'Lithuania', 'action camera'])
-    thumb = os.path.join(od, f"{e['name']}_thumb.jpg"); thumbnail(e, thumb)
+    specs = y.get('thumbs') or [y.get('thumb', {})]
+    thumbs = []
+    for k, th in enumerate(specs[:3]):
+        p = os.path.join(od, f"{e['name']}_thumb{'' if k == 0 else k + 1}.jpg"); thumbnail(e, p, th); thumbs.append(p)
+    todo = (['Related video: link the long video from this session (Shorts upload screen)',
+             'Add to the season Shorts playlist'] if short else
+            ['End screen: Subscribe + the next video / Shorts playlist over the closing card',
+             'Add to the season playlist'])
+    if len(thumbs) > 1:
+        todo.append(f'Test & Compare: upload all {len(thumbs)} thumbnails')
     md = os.path.join(od, f"{e['name']}_youtube.md")
     with open(md, 'w') as f:
-        f.write(f'# {title}\n\n## Description\n\n' + '\n'.join(lines) + f"\n\n## Tags\n\n{', '.join(tags)}\n\n"
-                f"## Thumbnail\n\n{os.path.basename(thumb)}\n")
-    print(md, thumb, ('chapters: ' + str(len(ch))) if ch else f'no chapters ({why})')
+        f.write(f'# {title}\n\n')
+        if len(opts) > 1:
+            f.write('## Title options\n\n' + '\n'.join(f'{i + 1}. {t}' for i, t in enumerate(opts)) + '\n\n')
+        f.write('## Description\n\n' + '\n'.join(lines) + f"\n\n## Tags\n\n{', '.join(tags)}\n\n"
+                '## Thumbnail' + ('s' if len(thumbs) > 1 else '') + '\n\n' + '\n'.join(os.path.basename(p) for p in thumbs)
+                + '\n\n## When uploading\n\n' + '\n'.join(f'- {x}' for x in todo) + '\n')
+    print(md, *thumbs, ('chapters: ' + str(len(ch))) if ch else f'no chapters ({why})')
 
 
 if __name__ == '__main__':
