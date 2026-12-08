@@ -15,7 +15,14 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
 
 ## The user's standing preferences (non-negotiable)
 
-1. **Only action, whole plays.** No standing around. Never cut mid-swing or before a catch. Fielding runs
+1. **Only successful plays, only action, whole plays.** The user wants plays that worked: contact,
+   clean catches, good throws, safe on base. No misses, drops or fumbles. But **never cut a play as a drop
+   or miss from the 720p proxy**: on Aug 17 two good catches (a high fly ball and a raised-glove grab) were
+   cut as drops and the user had to point them out. Judge every doubtful catch on the 4K original
+   (`sheets.py strip` on the `.MP4`, `--step 0.1`, `--zoom` on the glove): a catch = the ball goes into the
+   glove and stays, or a throw follows. When still unsure, keep it and say so. Every play gets an `outcome`
+   (hit / catch / throw / out / run); left-out plays go to `rejected` with the reason and are shown to the
+   user with the preview (`sheets.py rejects`). No standing around. Never cut mid-swing or before a catch. Fielding runs
    **through the catch and the throw after it**. Batting runs from the pitch through contact and the run
    to first. Fungo runs until the far fielder catches and throws back. (The user corrected "cuts too early"
    three times: when in doubt, end later. Segment lengths are rounded **up** to whole beats for this reason.)
@@ -29,8 +36,9 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
 4. **Preview first.** Send a preview for approval; the final starts only after a yes.
 5. **Branding:** "KAUNAS SLOWPITCH" plus event titles like "WARSAW SLOWPITCH TOURNAMENT 2026". Keep
    titles positive and neutral (they lost the Warsaw final). Music they liked: 120 BPM stadium rock (Warsaw),
-   Funk House (Aug 17), trap (Nov 25), EDM (Aug 19). Vary the style between videos unless asked (10 styles,
-   each with progression / key / seed variants): check `references/history.md` for what was used last.
+   Funk House (Aug 17), trap (Nov 25), EDM (Aug 19). **A new style every video** (10 styles, each with progression / key / seed variants): `music.py`
+   refuses the last 4 different styles in `references/history.md` unless `--allow-repeat` (only when the
+   user asks for a style again). Add the history line for every video, or the check can't work.
 6. **Title cards: the house style** (reference: `D:\Uploaded videos\Long Form videos\Kaunas_Slowpitch_Indoor_Training_2026-11-25_4K.mp4`,
    3:16; the user points to `D:\Uploaded videos\` for "what I expect"). `cards.py` renders it:
    big white **Anton** title, optional pale-green Anton second line, short green rule, small letter-spaced
@@ -46,9 +54,15 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
      In between (Aug 26: 2:24, drills switching back and forth between fielding and batting) opening and
      closing only was used and uploaded as is.
    - Smooth transitions: text rises in line by line, rule grows, text fades before the cut, dissolves.
-7. **Cleanup only on request**, after confirming which items (working files / copied originals / raw
+7. **Engaging edits** (the user asked for videos that are engaging to watch, 2026-12-08). See "Engagement"
+   below: cold open, slow motion on the best moments, speed-up of dead time inside plays, zoom on far
+   action, play labels, Shorts that open on the peak with a text hook and loop. Shorts are **all real
+   action**: no walking, waiting or ground-only stretches. YouTube descriptions **never** carry a music line
+   ("Music: original track made for this video (royalty-free)." was rejected). Thumbnails are **sharp
+   close-ups** from the 4K original (glove, ball in the glove, bat on the plate, a face), never a wide field.
+8. **Cleanup only on request**, after confirming which items (working files / copied originals / raw
    footage / final videos). The final video is deleted only if explicitly chosen.
-8. **Keep the user posted.** They ask "are you stuck?" / "progress?" when nothing has been heard for ~5
+9. **Keep the user posted.** They ask "are you stuck?" / "progress?" when nothing has been heard for ~5
    minutes. Send a one-line status with what's done and an ETA whenever a step takes longer than that
    (proxies, renders), and before any long wait. Base ETAs on measured speed, not guesses.
 
@@ -64,8 +78,10 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
   "as many as it looks like"): Aug 26 (39 min) made 4: GOLDEN HOUR / LONG TOSS, AT THE PLATE / BATTING,
   UNDER THE LIGHTS / FIELDING, NIGHT FIELDING / GROUNDERS & FLY BALLS. Plays may appear in both the main
   video and a Short. File names: `<name>_ShortN_<Words>.mp4`.
-- Length: a training video uses every good play (Aug 19: 21 plays, 1:59; Nov 25: 3:16). A tournament
-  aftermovie uses the best plays per game with a card per game (the cards also become YouTube chapters).
+- Length: a long video is **~4 minutes with many plays** (Sigulda: 3:54, the length the user wants). A
+  training video uses every good play; when a session has too little for ~4 min, say so and keep it shorter
+  rather than padding. A tournament aftermovie uses the best plays per game with a card per game (the cards
+  also become YouTube chapters). The user may ask for Shorts only (Aug 17): then make no long video.
 - Only ask when the session is ambiguous (which date/clips) or the user names something you can't find.
 
 ## Environment
@@ -93,6 +109,44 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
 - Computer use (only for SD-card cleanup in File Explorer): grant File Explorer (click). Three monitors:
   check them all.
 
+## Engagement (apply to every video)
+
+Viewers decide in the first seconds. Measured on the Sigulda video before these rules: the first play
+started ~10 s in (opening card + GAME 1 card), every play ran at one speed and rhythm, and many frames were
+only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
+
+- **Cold open (long videos).** Start with 2-3 of the best moments as `"teaser": true` entries, 2-4 beats
+  each (~5 s in all), cut on the beat, the best one first, slow motion allowed. Then the opening card.
+  Teasers may stop before `end` (they are moments, not whole plays); the full plays come later in order.
+- **No card walls.** Opening card 8 beats; merge it with the first section card (KAUNAS SLOWPITCH /
+  SIGULDA TOURNAMENT 2026 / GAME 1 · LATVIA · 11 . 07 . 2026, `"chapter": "Game 1"`), never two cards back
+  to back. Later section cards 6 beats. Closing card >= 10 s (YouTube end screen: Subscribe + next video).
+- **Slow motion** on the 3-5 best moments per long video and 1-2 per Short: `"slowmo": [t0, t1]` around
+  contact or the ball entering the glove (~0.6-1.0 s of source, played at 0.5x). The 59.94 fps originals
+  make it smooth in the final (the preview from the 29.97 proxy shows doubled frames: say so).
+- **Speed up dead time inside a play**: `"fast": [[t0, t1]]` (2x) on the jog under a fly ball, the run to
+  first, the walk back; contact, catch and throw stay real speed. The play stays whole (preference 1).
+- **Zoom on far action**: `"zoom": {"z": 1.3, "x": .., "y": ..}` when the catch / runner is small in the
+  frame; `"to": 1.4` for a slow push-in over the play. Up to 1.6 from 4K stays sharp.
+- **Play labels** on the best plays only (about one in four): `"label": "DIVING CATCH"`, 1-3 words, shown
+  for 1.8 s from the slow motion (or `label_at`). Positive and neutral, like the titles.
+- **Energy arc**: pass `--sections` to `music.py` so a drop lands on the best play and each game / drill
+  starts a new section; put a quick run of 2-beat hits at the drop in the middle of a ~4 min video.
+- **Shorts**: open on the peak (the first frame is the ball in the air or the bat at contact, 0.3-0.6 s
+  before the key moment; `draft_edit.py --format short` uses `--pre 0.6`), best play first. `titles.hook`
+  = a 2-4 word text hook for the first 2 s ("CAN I CATCH THIS?", "POV: LEFT FIELD"). 4-6 plays, ~20-30 s,
+  a whole number of bars so it **loops** on the beat (a looping Short has no fade-out). `"layout": "full"`
+  fills the screen with a 9:16 window that follows `cx` per play (set it so the ball / glove stays in
+  frame) and keeps only a small KAUNAS SLOWPITCH mark; the default `"classic"` is the Warsaw look with
+  header and footer bars. Make one of each for a session and let the user compare in YouTube Studio
+  ("viewed vs. swiped away") before switching for good.
+- **Dead stretches**: before every preview, `sheets.py plays EDIT.json plays.jpg` and look at each row;
+  trim or `fast` anything that is only grass, dirt or sky (a fly ball in the sky is action, keep it).
+- **Packaging**: `youtube.titles` = 3 title options that lead with the moment and keep place / year /
+  Kaunas Slowpitch for search ("POV: 3 Games in One Day | Sigulda Slowpitch Tournament 2026");
+  `youtube.thumbs` = 3 close-up thumbnails with 2-3 words for YouTube's Test & Compare; the description's
+  first line sells the moment; chapters named after the best play of each part where it fits.
+
 ## Pipeline
 
 Track it with a checklist: preflight → proxies → plays → music → preview → approval → assets → GPU final →
@@ -117,12 +171,17 @@ python $S/draft_edit.py hits.json --name Kaunas_Slowpitch_<Event> --format lands
 bash strips.sh                                                               # filmstrips per candidate play
 python $S/sheets.py contact $F/<clip>.LRF sh/<NNNN>.jpg --step 3            # what's in a clip (+audio peaks)
 python $S/sheets.py strip far.jpg $F/<clip>.LRF:24:29 --zoom 0.22,0.3,0.55,0.3   # far fielders' catch/throw
-python $S/check.py edit1.json                                              # plan + problems; must say OK
+python $S/sheets.py strip c.jpg "<4K dir>/<clip>.MP4":31.4:33 --step 0.1 --zoom 0.4,0.3,0.4,0.6   # catch or drop?
+python $S/sheets.py plays edit1.json plays.jpg                             # every play over time: dead stretches
+python $S/check.py edit1.json                                              # plan + problems (must say OK) + WARN advice
 ```
 Read every strip. The draft is only candidates: for each real play pin pitch/contact/catch/throw, set
-`start` ≈ 1–1.5 s before the first key action and `end` per preference 1 (fungo: `swing−1.5 … swing+3.75`),
-delete non-plays, plays where someone blocks the view and clips the user excluded, and remove the `_hits` /
-`_check` keys. In catch-and-throw drills the wearer's own catches are the loudest hits (≥ ~35 dB over the
+`start` ≈ 1–1.5 s before the first key action (Shorts: 0.3-0.6 s) and `end` per preference 1 (fungo:
+`swing−1.5 … swing+3.75`), set `outcome`, delete non-plays, plays where someone blocks the view and clips
+the user excluded, and remove the `_hits` / `_check` keys. Failed plays go to `rejected`
+(`{"clip", "t", "why"}`) after a 4K check (preference 1); `check.py` refuses a play whose outcome is a
+drop / miss and any leftover TODO. Then add the engagement keys (teasers, slowmo, fast, zoom, labels,
+Shorts hook and cx) and run `sheets.py plays` for dead stretches. In catch-and-throw drills the wearer's own catches are the loudest hits (≥ ~35 dB over the
 median, glove in frame); the release follows ~1.5–1.8 s later. Sort the timeline in shooting order. Set
 `originals_dir` to the folder of the 4K MP4s. Add the cards (preference 6). One edit file per video
 (`references/edit_format.md`). Clips under ~1 s break contact sheets: skip them.
@@ -134,12 +193,31 @@ python $S/music.py music.wav --style <style> --seconds <total+8> [--variant N] [
         [--sections intro:2,main:8,build:1,drop:8,outro:2]
 ```
 Styles: rock (120), funkhouse (124), trap (140), dnb (174), poppunk (168), synthwave (108), boombap (90),
-edm (128), reggaeton (96), phonk (130). Same style, different video: change `--variant`, `--key` (-6..6)
-and `--seed`. Pick a style different from the last entry in `references/history.md` unless asked, and match
-it to the footage. It writes `music.json` next to the WAV; `check.py` compares the edit's `bpm` with it.
+edm (128), reggaeton (96), phonk (130). `--list` marks the recently used ones; `music.py` refuses them
+(new style every video) unless the user asked for a repeat (`--allow-repeat`). Match the style to the
+footage. Plan the sections so the drop lands on the best play.
+The generator writes songs, not loops (rewritten 2026-12-08 after "it sounds very monotonic"): intro with
+an opening filter, verse, build with a snare roll and a silent beat, drop with the chorus melody on a
+second progression, breakdown, build, drop, ..., ending on a drop. `music.json` lists `section_starts`
+(seconds): start each Short's `music.start` at a drop and put the opening card on the intro / verse. It writes `music.json` next to the WAV; `check.py` compares the edit's `bpm` with it.
 When plays are lengthened later, re-run with the same seed and more `--seconds`. Pass explicit `--sections`
 when cards must land on section starts (bar = 240/bpm s). For several Shorts, render one track and give
 each Short a different `music.start` on a bar line.
+
+**Ready-made tracks** (YouTube Audio Library "Attribution not required", Suno / Udio tracks the user made,
+any track the user supplies, usually in `C:\Videos\Music`): use one instead of `music.py` when the user
+asks for it or has put tracks there. Never download or use music the user did not choose or that has no
+license for YouTube. Then:
+```bash
+python $S/track.py "<track>.mp3" music.wav [--bpm N] [--from S] [--title T --artist A --license L --credit "..."]
+```
+It finds the beat grid (librosa), cuts the track so t=0 is a downbeat, normalises to -14 LUFS and writes
+`music.json` (bpm, section_starts by energy) like `music.py`, so `check.py`, cuts on the beat and Shorts
+`music.start` work unchanged. Check its `grid_error_ms` (under ~15 ms) and that the BPM is plausible
+(pass `--bpm` if it is halved or doubled). `--credit` only for tracks whose license requires a credit
+(youtube.py then adds that one line; otherwise still no music line). YouTube Audio Library tracks are only
+promised safe on YouTube: say so if the video also goes to TikTok. Log the track in `history.md`
+(style `library: <title>`) so it isn't reused.
 
 ### 4. Grade + preview → approval
 ```bash
@@ -147,7 +225,8 @@ python $S/check.py edit1.json [edit2.json ...]           # render.py refuses to 
 python $S/grade.py stats edit1.json [edit2.json ...]      # colorstats.json (play clips + card backgrounds)
 python $S/render.py preview edit1.json                    # out/<name>_preview.mp4 (animated cards included)
 bash $S/verify.sh out/<name>_preview.mp4 <frames> 1 3 5 ...   # frames, loudness, frame sheet
-python $S/youtube.py edit1.json [...]                     # out/<name>_youtube.md + out/<name>_thumb.jpg (from 4K)
+python $S/youtube.py edit1.json [...]                     # out/<name>_youtube.md + _thumb.jpg / _thumb2 / _thumb3 (from 4K)
+python $S/sheets.py rejects edit1.json out/<name>_left_out.jpg   # plays left out, with the reason
 ```
 Look at the sheet: plays complete (catch + throw visible), crop keeps the action, titles readable.
 Look at every thumbnail too: it must be sharp (the user rejected blurry ones). `youtube.py` grabs it from
@@ -155,8 +234,9 @@ the 4K original and takes the sharpest frame within ±0.6 s of `thumb.time`; pic
 is still (ball in the sky, ball on the plate, a floodlit field), set `thumb.x` so a Short's 9:16 crop keeps
 the ball / glove, and `"exact": true` to force the time. Also
 pull one frame from the middle of each card and the last frame of each catch-and-throw play. Attach a 540p
-copy of the preview(s) and the thumbnail with a short summary (plays, length, music) and the proposed
-YouTube title. **Wait for approval.** Apply feedback in the edit file, re-run `grade.py stats` if cards or
+copy of the preview(s), the thumbnails and the left-out sheet with a short summary (plays, length, music,
+what was left out and why) and the title options, so a wrongly cut play is caught now and not after the
+4K render. **Wait for approval.** Apply feedback in the edit file, re-run `grade.py stats` if cards or
 clips changed, and re-render. (Aug 19 took six rounds: card style, transitions, photo backgrounds, throw
 length, section cards, order. All of those are now preferences above: get them right the first time.)
 
@@ -181,7 +261,8 @@ CHECK frames side by side before worrying. If loudness is off, remux the `_Music
 
 ### 7. Deliver
 Report the path, specs (resolution, fps, codec, bitrate, encoder), length and loudness, render time, and
-attach `<name>_youtube.md` (title, description with chapters, tags) and the thumbnail. Add the
+attach `<name>_youtube.md` (title options, description with chapters, tags, the "when uploading" list:
+Related video for Shorts, end screen, playlist, Test & Compare) and the thumbnails. Add the
 `references/history.md` line (date, event, format, style, BPM, seed) to the skill repo
 (https://github.com/Justxs/Baseball-Highlight-Video-Editing-Skill, on a branch) or give it to the user.
 Re-rendering needs the originals, `_proxies\` and `_work\`. Offer cleanup.
@@ -214,5 +295,13 @@ files) → Delete → check that the "permanently delete N items" count matches 
 - Clips under ~1 s break contact sheets: skip them.
 - Blurry thumbnails (Aug 26): `youtube.py` used the 720p proxy and the middle of a play (fast POV motion).
   It now reads the 4K original and picks the sharpest nearby frame; still look at each one.
+- Two clean catches cut as drops from the 720p proxy (Aug 17, "there was one very nice catch you removed"):
+  judge catches on the 4K original and show the left-out plays with the preview.
+- Wide-field thumbnails were rejected (Sigulda): close-ups only. A music line in the description was
+  rejected: `youtube.py` no longer writes one.
+- Shorts with dirt / grass stretches while running (Sigulda On the Bases): `sheets.py plays`, then trim or
+  `fast`.
+- A colour heuristic for "dead" frames was tried and dropped (2026-12-08): it flagged real action (a fly
+  ball against the sky, wide shots of the field). Look at the plays sheet instead.
 - Dusk footage between sunset and the floodlights (Aug 26 clips 0029–0030) is too dark to use even with the
   grade's maximum gamma (1.5): leave it out and say so. Floodlit footage grades fine.

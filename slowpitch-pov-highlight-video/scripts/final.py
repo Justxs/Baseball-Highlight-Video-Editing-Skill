@@ -3,8 +3,9 @@
   python final.py EDIT.json OUT.mp4 [--originals DIR] [--assets DIR] [--jobs 2]
 
 Same timeline, beat plan, grade and cards as the approved preview (render.py preview), at full resolution:
-  plays  -> NVDEC decode of the 10-bit HEVC original, 29.97 fps, the clip's grade chain (grade.py), optional
-            crop; Shorts get the same vertical layout as the preview (blurred background, 4:5 centre, titles)
+  plays  -> NVDEC decode of the 10-bit HEVC original, speed pieces (slow motion keeps all 59.94 fps frames),
+            29.97 fps, the clip's grade chain (grade.py), crop / zoom, labels; Shorts get the same vertical
+            layout, text hook and titles as the preview (render.play_graph builds both)
   cards  -> the animated Card_NN_*.mp4 layers from `render.py assets` (landscape only)
   music  -> <name>_Music.wav from `render.py assets` (-14 LUFS), AAC 320 kbps
   video  -> HEVC Main10 NVENC, VBR 70/100 Mbps (4K 3840x2160) or 50/80 Mbps (Shorts 1440x2560)
@@ -47,6 +48,8 @@ def original(clip):
 
 
 td = tempfile.mkdtemp(prefix='final_', dir=os.path.dirname(os.path.abspath(a.out)))
+for i, it in enumerate(e['timeline']):
+    os.makedirs(os.path.join(td, f'txt{i:03d}'), exist_ok=True)
 ov = None
 if short:
     ov = os.path.join(td, 'titles.png'); short_overlay(e, W, H, ov)
@@ -59,17 +62,12 @@ for i, it in enumerate(e['timeline']):
             sys.exit(f'missing card layer {src}: run render.py assets first')
         cmd = ['-i', src, '-vf', 'format=p010le']
     else:
-        c = it.get('crop', 0.0)
-        vf = f"fps=30000/1001,{chain(e, clip_name(e, it['clip']))}"
-        if c:
-            vf += f",crop=iw*{1 - c}:ih*{1 - c}:iw*{c}:ih*{c / 2},scale={W}:{H}:flags=lanczos"
-        if short:
-            from render import short_filter
-            cmd = ['-hwaccel', 'cuda', '-ss', f"{it['start']:.3f}", '-i', original(it['clip']), '-i', ov,
-                   '-filter_complex', short_filter(chain(e, clip_name(e, it['clip'])), W, H) + ';[o]format=p010le[f]',
-                   '-map', '[f]']
-        else:
-            cmd = ['-hwaccel', 'cuda', '-ss', f"{it['start']:.3f}", '-i', original(it['clip']), '-vf', vf + ',format=p010le']
+        from render import play_graph, overlay_inputs, size
+        src = original(it['clip']); nin = 2 if short else 1
+        fc, _ = play_graph(e, it, chain(e, clip_name(e, it['clip'])), W, H, nin, size(src))
+        cmd = ['-hwaccel', 'cuda', '-ss', f"{it['start']:.3f}", '-i', src, *(['-i', ov] if short else []),
+               *overlay_inputs(e, it, W, H, os.path.join(td, f'txt{i:03d}')),
+               '-filter_complex', fc + ';[f]format=p010le[p]', '-map', '[p]']
     jobs.append((i, it['frames'], cmd))
 
 t0 = time.time()
@@ -96,7 +94,6 @@ wav = os.path.join(assets, f"{e['name']}_Music.wav")
 subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', lst, '-i', wav, '-map', '0:v', '-map', '1:a',
                 '-c:v', 'copy', '-tag:v', 'hvc1', '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-movflags', '+faststart', a.out],
                check=True)
-for p in parts + [lst] + ([ov] if ov else []):
-    os.remove(p)
-os.rmdir(td)
+import shutil
+shutil.rmtree(td, ignore_errors=True)
 print(a.out, f"{e['total_frames']} frames, {e['duration']:.2f} s, {time.time() - t0:.0f} s total")

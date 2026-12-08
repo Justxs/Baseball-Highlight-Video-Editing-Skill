@@ -8,6 +8,8 @@ Every loud transient (bat crack, ball in glove) becomes a candidate. Transients 
 belong to one play (contact -> catch -> throw), so the play runs from the first one - PRE to the last
 one + POST. Each play carries "_hits" (the transients) and "_check": "TODO". strips.sh (stderr) holds
 one `sheets.py strip` command per play, a second wider than the play on both sides.
+Each play gets "outcome": "TODO": set it (hit / catch / throw / out / run) once the strip shows the play
+WORKED, or move the play to the edit's "rejected" list with the reason (check.py refuses failed outcomes).
 
 This is a DRAFT. Look at every strip, fix start/end (whole plays: through the catch AND the throw),
 delete non-plays and "_" keys, then run check.py. Never send a preview built from an unchecked draft.
@@ -19,9 +21,12 @@ ap.add_argument('--name', required=True); ap.add_argument('--format', default='l
 ap.add_argument('--footage', default='/mnt/user-data/uploads/DCIM/DJI_001'); ap.add_argument('--bpm', type=float, default=120)
 ap.add_argument('--music', default='music.wav'); ap.add_argument('--light', default='outdoor', choices=['outdoor', 'indoor'])
 ap.add_argument('--db', type=float, default=0, help='ignore candidates quieter than this many dB over the median')
-ap.add_argument('--pre', type=float, default=1.5); ap.add_argument('--post', type=float, default=3.5)
+ap.add_argument('--pre', type=float, help='s before the first hit (default 1.5; Shorts 0.6: open on the peak)')
+ap.add_argument('--post', type=float, default=3.5)
 ap.add_argument('--merge', type=float, default=6.0)
 a = ap.parse_args()
+if a.pre is None:
+    a.pre = 0.6 if a.format == 'short' else 1.5
 SHEETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sheets.py')
 
 hits = json.load(open(a.hits)); timeline = []; strips = []; date = None
@@ -39,14 +44,15 @@ for fname in sorted(hits):
             groups.append([t])
     for g in groups:
         s = max(0.0, round(g[0] - a.pre, 2)); e = round(g[-1] + a.post, 2)
-        timeline.append({'clip': clip, 'start': s, 'end': e, '_hits': g, '_check': 'TODO'})
+        timeline.append({'clip': clip, 'start': s, 'end': e, 'outcome': 'TODO', '_hits': g, '_check': 'TODO'})
         strips.append(f'python3 {SHEETS} strip strip_{clip}_{s:.0f}.jpg {a.footage}/{fname}:{max(0, s - 1):.2f}:{e + 1:.2f} --step 0.25')
 
-edit = {'name': a.name, 'title': a.name.replace('_', ' '), 'format': a.format, 'light': a.light, 'bpm': a.bpm,
+edit = {'name': a.name, 'rejected': [], 'title': a.name.replace('_', ' '), 'format': a.format, 'light': a.light, 'bpm': a.bpm,
         'footage_dir': a.footage, 'clip_glob': f'DJI_{date or "*"}*_{{clip}}_D.LRF', 'music': {'wav': a.music, 'start': 0.0},
         'timeline': timeline}
 if a.format == 'short':
-    edit['titles'] = {'title': 'TITLE', 'sub': 'SUBTITLE', 'footer': 'KAUNAS SLOWPITCH', 'footer_sub': 'PLACE · DD . MM . YYYY'}
+    edit['titles'] = {'title': 'TITLE', 'sub': 'SUBTITLE', 'footer': 'KAUNAS SLOWPITCH', 'footer_sub': 'PLACE · DD . MM . YYYY',
+                      'hook': '2-3 WORD HOOK'}
 print(json.dumps(edit, indent=1))
 print('\n'.join(strips), file=sys.stderr)
 print(f'# {len(timeline)} candidate plays from {len(hits)} clips: check every strip before using them', file=sys.stderr)
