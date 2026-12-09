@@ -22,8 +22,14 @@ def find_font(name):
     raise SystemExit(f'font {name} not found: run scripts/preflight.sh first')
 
 
-ANTON, DMS, POPPINS = 'Anton-Regular.ttf', 'DMSans[opsz,wght].ttf', 'Poppins-Regular.ttf'
-GREEN = (120, 230, 140, 255)
+ANTON, POPPINS, POPPINS_M = 'Anton-Regular.ttf', 'Poppins-Regular.ttf', 'Poppins-Medium.ttf'
+# colour roles (references/design.md): white type, a pale green tint for secondary lines, the house green for
+# the rule (the accent owns that one role), a dark green-black plate for the Shorts hook.
+WHITE = (255, 255, 255, 255)
+TINT = (222, 245, 214, 255)
+ACCENT = (60, 178, 90, 255)
+PLATE = (12, 22, 15, 225)
+GREEN = TINT                           # old name
 
 
 NEGATIVE = {'drop', 'dropped', 'miss', 'missed', 'error', 'fumble', 'whiff', 'strikeout', 'foul', 'bad'}
@@ -234,52 +240,110 @@ def duration(src):
 
 
 def font(kind, size, weight=800):
+    """kind: "anton" (display: titles, labels, hook), "poppins" (Regular), "poppins-medium" (secondary lines on
+    video: one weight step up for light text on dark). "dms" is an old name for poppins-medium."""
     from PIL import ImageFont
-    try:
-        if kind == 'anton':
-            return ImageFont.truetype(find_font(ANTON), size)
-        if kind == 'poppins':
-            return ImageFont.truetype(find_font(POPPINS), size)
-        f = ImageFont.truetype(find_font(DMS), size); f.set_variation_by_axes([14, weight]); return f
-    except SystemExit:
-        # stand-ins so a preview still renders without the fonts (Windows); cards.py condenses Impact
-        # towards Anton. Install the real fonts (preflight.sh) before the final.
-        for alt in (('impact.ttf',) if kind == 'anton' else ('Poppins-SemiBold.ttf', 'segoeuib.ttf', 'arial.ttf', 'DejaVuSans.ttf')):
-            for d in FONT_DIRS:
-                if os.path.exists(os.path.join(d, alt)):
-                    return ImageFont.truetype(os.path.join(d, alt), size)
-        raise
+    files = {'anton': (ANTON,), 'poppins': (POPPINS,), 'poppins-medium': (POPPINS_M, POPPINS), 'dms': (POPPINS_M, POPPINS)}[kind]
+    for name in files:
+        try:
+            return ImageFont.truetype(find_font(name), size)
+        except SystemExit:
+            continue
+    # stand-ins so a preview still renders without the fonts (Windows); cards.py condenses Impact
+    # towards Anton. Install the real fonts (preflight.sh) before the final.
+    for alt in (('impact.ttf',) if kind == 'anton' else ('Poppins-SemiBold.ttf', 'segoeuib.ttf', 'arial.ttf', 'DejaVuSans.ttf')):
+        for d in FONT_DIRS:
+            if os.path.exists(os.path.join(d, alt)):
+                return ImageFont.truetype(os.path.join(d, alt), size)
+    raise SystemExit(f'font {files[0]} not found: run scripts/preflight.sh first')
 
 
-def ctext(d, W, y, s, f, fill, spacing=0, shadow=True):
-    """Centred, letter-spaced text with a soft drop shadow."""
-    w = d.textlength(s, font=f) + spacing * (len(s) - 1); x = (W - w) / 2
-    k = max(1, f.size // 40)
-    for ch in s:
-        if shadow:
-            d.text((x + 3 * k, y + 4 * k), ch, font=f, fill=(0, 0, 0, 150))
-        d.text((x, y), ch, font=f, fill=fill)
-        x += d.textlength(ch, font=f) + spacing
+# ---- drawing (design system: references/design.md) ---------------------------------------------------------
+
+def ink(s, kind, cap, track=0.0, fill=WHITE, shadow=0.55):
+    """Sprite of one line of text sized by its capital height (px), letter-spaced by track (em), with a soft
+    offset drop shadow (never a hard offset copy). Returns (rgba, pad, w, h): (w, h) is the ink box and the
+    sprite extends pad px beyond it on every side, so the ink's top-left corner is at (x - pad, y - pad)."""
+    from PIL import Image, ImageFilter
+    f = _sized(kind, cap); m = _mask(s, f, track * f.size)
+    r = max(2, round(cap * 0.08)); pad = r * 4
+    im = Image.new('RGBA', (m.width + 2 * pad, m.height + 2 * pad), (0, 0, 0, 0))
+    if shadow:
+        sm = Image.new('L', im.size, 0); sm.paste(m, (pad + r // 2, pad + r))
+        sm = sm.filter(ImageFilter.GaussianBlur(r)).point(lambda v: int(v * shadow))
+        im.paste((0, 0, 0, 255), (0, 0, im.width, im.height), sm)
+    im.paste(fill, (pad, pad, pad + m.width, pad + m.height), m)
+    return im, pad, m.width, m.height
+
+
+def put(im, sp, x, y, align='l'):
+    """Composite an ink() sprite with its ink box at x (left / centre / right edge, align l / c / r) and top y."""
+    x = x - sp[2] / 2 if align == 'c' else (x - sp[2] if align == 'r' else x)
+    im.alpha_composite(sp[0], (round(x - sp[1]), round(y - sp[1])))
+
+
+def rule(im, x, y, w, h, align='l', col=ACCENT):
+    """The house green rule (the one motif every title, label and thumbnail shares)."""
+    from PIL import ImageDraw
+    x = x - w / 2 if align == 'c' else (x - w if align == 'r' else x)
+    ImageDraw.Draw(im).rectangle((round(x), round(y), round(x + w), round(y) + max(2, round(h)) - 1), fill=col)
+
+
+def scrim(im, cx, cy, rx, ry, alpha):
+    """Soft elliptical shade behind text on raw footage, so white type reads over a bright sky (>= 3:1)."""
+    import numpy as np
+    from PIL import Image
+    W, H = im.size; yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    d2 = ((xx - cx) / rx) ** 2 + ((yy - cy) / ry) ** 2
+    a = alpha * np.exp(-2.2 * d2) * 255              # gaussian falloff: no visible edge on a flat sky
+    sh = Image.new('RGBA', (W, H), (0, 0, 0, 0)); sh.putalpha(Image.fromarray(a.astype(np.uint8)))
+    return Image.alpha_composite(im, sh)
+
+
+def band(im, y0, y1, alpha, down=True):
+    """Vertical gradient shade from y0 (alpha) to y1 (clear), for top marks and thumbnail titles."""
+    import numpy as np
+    from PIL import Image
+    W, H = im.size; y = np.arange(H, dtype=np.float32)
+    k = np.clip((y - y0) / (y1 - y0), 0, 1); a = alpha * 0.5 * (1 + np.cos(np.pi * k)) * 255   # no visible knee
+    a[(y < y0) if down else (y > y0)] = alpha * 255
+    sh = Image.new('RGBA', (W, H), (0, 0, 0, 0)); sh.putalpha(Image.fromarray(np.repeat(a[:, None], W, 1).astype(np.uint8)))
+    return Image.alpha_composite(im, sh)
+
+
+def stack(im, lines, x, y, align='c', gap=None):
+    """Draw sprites top-down from y; lines = [(sprite, gap_above_px)]. Returns the bottom y."""
+    for sp, g in lines:
+        y += g; put(im, sp, x, y, align); y += sp[3]
+    return y
 
 
 def short_overlay(e, W, H, path):
     """Titles for a vertical Short, drawn at any 9:16 size (layout designed at 1080x1920).
-    layout "classic" (default, the Warsaw look): header title + sub on top, rule + footer at the bottom.
-    layout "full": the picture fills the screen; only a small KAUNAS SLOWPITCH mark + sub at the top centre,
-    below YouTube's own top buttons and clear of the right-hand button column and the bottom caption area."""
-    from PIL import Image, ImageDraw
-    K = W / 1080; T = e.get('titles', {})
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    sub = T.get('sub', '').upper()
+    layout "classic" (default, the Warsaw look): header title + sub on top, rule + footer at the bottom, both on
+    the blurred bars. layout "full": the picture fills the screen; a small KAUNAS SLOWPITCH mark + sub at the top
+    centre on a soft top shade, below YouTube's own top buttons and clear of the right-hand button column and
+    the bottom caption area."""
+    from PIL import Image
+    K = H / 1920; T = e.get('titles', {}); sub = T.get('sub', '').upper()
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     if e.get('layout') == 'full':
-        ctext(d, W, 150 * K, T.get('footer', 'KAUNAS SLOWPITCH'), font('anton', round(58 * K)), (255, 255, 255, 235), 3 * K)
-        ctext(d, W, 230 * K, sub, font('dms', round(30 * K)), GREEN, 4 * K)
+        im = band(im, H * 0.08, H * 0.34, 0.6)
+        mark = ink(T.get('footer', 'KAUNAS SLOWPITCH').upper(), 'anton', 50 * K, 0.04, (255, 255, 255, 240))
+        lines = [(mark, 0)]
+        if sub:
+            lines.append((ink(sub, 'poppins-medium', 26 * K, 0.16, TINT), 24 * K))
+        stack(im, lines, W / 2, 168 * K)
         im.save(path); return
-    ctext(d, W, 60 * K, T.get('title', ''), font('anton', round(132 * K)), (255, 255, 255, 255), 4 * K)
-    ctext(d, W, 222 * K, sub, font('dms', round(40 * K)), GREEN, (6 if len(sub) < 20 else 2) * K)
-    d.rectangle((round(470 * K), round(1680 * K), round(610 * K), round(1686 * K)), fill=GREEN)
-    ctext(d, W, 1700 * K, T.get('footer', 'KAUNAS SLOWPITCH'), font('anton', round(64 * K)), (255, 255, 255, 255), 3 * K)
-    ctext(d, W, 1790 * K, T.get('footer_sub', ''), font('dms', round(32 * K), 600), (220, 220, 220, 230), 4 * K)
+    lines = [(ink(T.get('title', '').upper(), 'anton', 110 * K, 0.03), 0)]
+    if sub:
+        lines.append((ink(sub, 'poppins-medium', 30 * K, 0.14 if len(sub) < 20 else 0.06, TINT), 34 * K))
+    stack(im, lines, W / 2, 84 * K)
+    rule(im, W / 2, 1664 * K, 140 * K, 6 * K, 'c')
+    lines = [(ink(T.get('footer', 'KAUNAS SLOWPITCH').upper(), 'anton', 52 * K, 0.04), 0)]
+    if T.get('footer_sub'):
+        lines.append((ink(T['footer_sub'].upper(), 'poppins-medium', 24 * K, 0.16, TINT), 24 * K))
+    stack(im, lines, W / 2, 1700 * K)
     im.save(path)
 
 
@@ -294,37 +358,31 @@ def _wrap(s, n):
 
 
 def text_overlay(e, text, kind, W, H, path):
-    """Transparent full-frame PNG with a play label ("DIVING CATCH": house-style Anton + green rule) or, for
-    kind="hook", the big Shorts text hook of the first seconds. Faded in/out by render.play_graph."""
-    from PIL import Image, ImageDraw, ImageFilter
-    im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    """Transparent full-frame PNG with a play label ("DIVING CATCH": Anton + the green rule on a soft shade) or,
+    for kind="hook", the Shorts text hook of the first seconds (Anton on a solid dark plate, the loudest text in
+    the video). Animated by render.play_graph (labels slide in, everything fades out quickly)."""
+    from PIL import Image, ImageDraw
+    im = Image.new('RGBA', (W, H), (0, 0, 0, 0))
     s = text.upper(); short = e['format'] == 'short'; full = e.get('layout') == 'full'
     if kind == 'hook':
-        K = W / 1080; size = round((112 if full else 96) * K); f = font('anton', size)
-        lines = _wrap(s, 16); lh = size * 1.12
-        y0 = H * (0.21 if full else 0.165)
-        box = Image.new('RGBA', (W, H), (0, 0, 0, 0)); bd = ImageDraw.Draw(box)
-        wmax = max(d.textlength(l, font=f) for l in lines) + 3 * K * 16
-        bd.rounded_rectangle(((W - wmax) / 2 - 40 * K, y0 - 26 * K, (W + wmax) / 2 + 40 * K, y0 + lh * len(lines) + 30 * K),
-                             radius=28 * K, fill=(0, 0, 0, 120))
-        im = Image.alpha_composite(im, box.filter(ImageFilter.GaussianBlur(10 * K))); d = ImageDraw.Draw(im)
-        for i, l in enumerate(lines):
-            ctext(d, W, y0 + i * lh, l, f, (255, 255, 255, 255), 3 * K)
+        K = H / 1920; cap = (100 if full else 88) * K
+        sps = [ink(l, 'anton', cap, 0.02, shadow=0) for l in _wrap(s, 16)]
+        lead = cap * 0.42; rg = cap * 0.40; rh = 7 * K; px, py = 44 * K, 40 * K
+        bw = max(sp[2] for sp in sps) + 2 * px
+        bh = sum(sp[3] for sp in sps) + lead * (len(sps) - 1) + rg + rh + 2 * py
+        y0 = H * e.get('titles', {}).get('hook_y', 0.20 if full else 0.165)   # move it off the ball
+        ImageDraw.Draw(im).rounded_rectangle(((W - bw) / 2, y0, (W + bw) / 2, y0 + bh), radius=12 * K, fill=PLATE)
+        y = stack(im, [(sp, 0 if i == 0 else lead) for i, sp in enumerate(sps)], W / 2, y0 + py)
+        rule(im, W / 2, y + rg, 120 * K, rh, 'c')
         im.save(path); return
     if short:
-        K = W / 1080; size = round(100 * K); f = font('anton', size)
-        y = H * (0.64 if full else 0.745) - size
-        ctext(d, W, y, s, f, (255, 255, 255, 255), 3 * K)
-        rw = 120 * K; ry = y + size * 1.32
-        d.rectangle(((W - rw) / 2, ry, (W + rw) / 2, ry + 6 * K), fill=GREEN)
+        K = H / 1920; sp = ink(s, 'anton', 86 * K, 0.02); y = H * (0.585 if full else 0.69)
+        im = scrim(im, W / 2, y + sp[3] * 0.75, W * 0.9, sp[3] * 2.6, 0.45)
+        put(im, sp, W / 2, y, 'c'); rule(im, W / 2, y + sp[3] + 26 * K, 120 * K, 6 * K, 'c')
     else:
-        K = H / 1080; size = round(112 * K); f = font('anton', size); x = W * 0.055; y = H * 0.74
-        sh = Image.new('RGBA', (W, H), (0, 0, 0, 0)); sd = ImageDraw.Draw(sh)
-        sd.text((x + 4 * K, y + 5 * K), s, font=f, fill=(0, 0, 0, 170))
-        im = Image.alpha_composite(im, sh.filter(ImageFilter.GaussianBlur(5 * K))); d = ImageDraw.Draw(im)
-        d.text((x, y), s, font=f, fill=(255, 255, 255, 255))
-        bot = f.getbbox(s)[3]
-        d.rectangle((x + 2 * K, y + bot + 16 * K, x + 2 * K + W * 0.06, y + bot + 22 * K), fill=GREEN)
+        K = H / 1080; sp = ink(s, 'anton', 92 * K, 0.02); x = W * 0.055; y = H * 0.72
+        im = scrim(im, x + sp[2] * 0.4, y + sp[3] * 0.75, sp[2] * 0.9 + 300 * K, sp[3] * 2.6, 0.55)
+        put(im, sp, x, y); rule(im, x + 2 * K, y + sp[3] + 22 * K, W * 0.06, 5 * K)
     im.save(path)
 
 

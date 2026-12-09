@@ -1,7 +1,7 @@
 """Title cards in the user's house style (from the Nov 25 2026 training video), animated, 3840x2160 or preview size.
 
 Look: big white Anton title (soft white->light-grey gradient, drop shadow), optional pale-green Anton second
-line, a short green rule, a small letter-spaced Poppins third line (date / "KAUNAS SLOWPITCH OUTDOOR TRAINING").
+line, a short green rule, a small letter-spaced Poppins Medium third line (date / "KAUNAS SLOWPITCH OUTDOOR TRAINING").
 Titles fit inside ~72 % of the width, the third line inside ~68 %.
 
 Background: either live, moving, graded footage (bg_clip from bg_time), darkened and vignetted (opening card:
@@ -82,8 +82,8 @@ def layout(card, W, H):
             k = W * 0.72 / m.width; m = m.resize((round(m.width * k), round(m.height * k)))
         return m
     m1 = line(t1, 0.150, 0.004); m2 = line(t2, 0.080, 0.002) if t2 else None
-    f3 = _sized('poppins', H * 0.025)
-    m3 = _mask(t3, f3, H * 0.011) if t3 else None
+    f3 = _sized('poppins-medium', H * 0.026)      # Medium: light text on dark footage needs one weight step up
+    m3 = _mask(t3, f3, H * 0.0095) if t3 else None
     if m3 is not None and m3.width > W * 0.68:                 # long third line: keep it inside ~2/3 of the width
         k = W * 0.68 / m3.width; m3 = m3.resize((round(m3.width * k), round(m3.height * k)), Image.LANCZOS)
     g12, g2r, gr3 = H * 0.030, H * 0.045, H * 0.040; rule_h = max(2, round(H * 0.0045)); rule_w = W * 0.19

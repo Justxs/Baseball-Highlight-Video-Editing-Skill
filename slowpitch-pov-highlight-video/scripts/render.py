@@ -90,9 +90,14 @@ def play_graph(e, it, g, W, H, n_inputs, src_wh):
     last = '[t0]'; layers = text_layers(e, it)
     for j, (text, kind, t0, dur) in enumerate(layers):
         idx = n_inputs + j
-        parts.append(f"[{idx}:v]format=rgba,fade=t=in:st={t0:.3f}:d=0.25:alpha=1,"
-                     f"fade=t=out:st={t0 + dur - 0.3:.3f}:d=0.3:alpha=1[l{j}]")
-        parts.append(f"{last}[l{j}]overlay=0:0:format=auto[t{j + 1}]"); last = f'[t{j + 1}]'
+        # one motion for every label: a short ease-out slide (landscape: from the left, Shorts: up) with the
+        # fade in; out is a quicker plain fade (exits faster than entrances). The hook just appears.
+        fin = 0.12 if kind == 'hook' else 0.35
+        parts.append(f"[{idx}:v]format=rgba,fade=t=in:st={t0:.3f}:d={fin}:alpha=1,"
+                     f"fade=t=out:st={t0 + dur - 0.2:.3f}:d=0.2:alpha=1[l{j}]")
+        ease = f"pow(1-min(1\\,max(0\\,(t-{t0:.3f})/0.4))\\,3)"
+        dx, dy = ('0', '0') if kind == 'hook' else ((f"-{W * 0.025:.1f}*{ease}", '0') if not short else ('0', f"{H * 0.012:.1f}*{ease}"))
+        parts.append(f"{last}[l{j}]overlay=x='{dx}':y='{dy}':format=auto[t{j + 1}]"); last = f'[t{j + 1}]'
     parts.append(f"{last}null[f]")
     return ';'.join(parts), layers
 
