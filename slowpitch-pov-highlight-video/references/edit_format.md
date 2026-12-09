@@ -21,7 +21,8 @@ explanations only: real edit files are plain JSON without comments.
   "titles": {                                        // Shorts only: header + footer
     "title": "THE FINAL", "sub": "AT THE PLATE",
     "footer": "KAUNAS SLOWPITCH", "footer_sub": "WARSAW · 10 . 10 . 2026",
-    "hook": "CAN I CATCH THIS?"                      // text hook over the first 2 s ("hook_s" to change)
+    "hook": "CAN I CATCH THIS?"                      // text hook over the first 2 s ("hook_s" to change;
+                                                     // "hook_y": 0.45 moves its plate down when it covers the ball)
   },
   "timeline": [
     {"clip": "0007", "start": 31.2, "end": 32.6, "slowmo": [31.6, 32.4], "beats": 4, "teaser": true},  // cold open moment
@@ -50,7 +51,9 @@ explanations only: real edit files are plain JSON without comments.
     "tags": ["slowpitch", "softball", "Kaunas Slowpitch"],
     "thumbs": [{"clip": "0014", "time": 18.2, "title": "DIVING CATCH", "sub": "WARSAW 2026",
                 "x": 0.4, "exact": false}, {...}, {...}]   // up to 3 CLOSE-UPS from the 4K original, sharpest frame within +-0.6 s;
-  }                                                         // x = Short crop centre ("thumb": {...} for a single one)
+  }                                                         // x = Short crop centre ("thumb": {...} for a single one);
+                                                            // "side": "left"/"right"/"center" for the title (default:
+                                                            // the calmer side of the frame, away from glove and ball)
 }
 ```
 

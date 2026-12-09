@@ -11,7 +11,8 @@ Warsaw tournament aftermovie, three training videos and the Warsaw final Shorts;
 video was made end to end on the PC (find plays → preview → GPU final in ~5 min).
 
 Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file), `references/history.md`
-(past videos and the music they used).
+(past videos and the music they used), `references/design.md` (type, colour, layout and motion rules for every
+on-screen graphic: follow it when adding or changing one).
 
 ## The user's standing preferences (non-negotiable)
 
@@ -99,7 +100,7 @@ Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file),
   `/c/Users/JustasPranauskis/AppData/Local/Microsoft/WinGet/Links` to PATH), NVIDIA RTX 3050 laptop GPU with
   NVDEC + NVENC. **`export PYTHONUTF8=1`** (otherwise the edit JSON is read as cp1252 and "·" turns into
   "Â·"). Fonts: Poppins is installed for the user (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`); Anton and
-  DM Sans come from `preflight.sh` into `assets/fonts/` (ask before downloading). Pass Windows paths to
+  Poppins Medium come from `preflight.sh` into `assets/fonts/` (ask before downloading). Pass Windows paths to
   Python as `C:/...` (a Git Bash `/c/...` path with a `:t0:t1` suffix is not converted).
 - **Cloud shell only** (no Windows shell): play finding and previews work on staged `.LRF` files
   (`device_stage_files`, ≤400 MB per file, ≤500 MB per call), but the final needs the 4K originals and the
@@ -154,7 +155,7 @@ verify → deliver. `S=scripts` below; run from `_work\`.
 
 ### 0. Preflight
 `bash $S/preflight.sh` → checks ffmpeg, installs missing Python modules (numpy, scipy, Pillow), fetches
-Anton / DM Sans / Poppins into `assets/fonts/` if absent, ends with `PREFLIGHT OK`.
+Anton / Poppins Regular + Medium into `assets/fonts/` if absent, ends with `PREFLIGHT OK`.
 
 ### 1. Find the session, make proxies
 List the footage folder (or `D:\DCIM\DJI_001`) and pick the clips by the date/time in the filename (a later

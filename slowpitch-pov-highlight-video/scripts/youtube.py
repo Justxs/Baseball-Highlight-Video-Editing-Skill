@@ -31,7 +31,7 @@ frame always scores low: judge on the 4K original). Look at the result.
 import glob, json, os, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw
-from common import load, proxy, clip_name, font, ctext, GREEN
+from common import load, proxy, clip_name, ink, put, rule, scrim, band, stack, _wrap, TINT
 from grade import chain
 
 
@@ -115,23 +115,40 @@ def thumbnail(e, out, th):
     sc = float(sharpness(np.asarray(im.convert('L').resize((640, 360))).tobytes(), 640, 360)[0])
     print(f"thumbnail {os.path.basename(out)}: {os.path.basename(src)} @ {t:.2f}s, sharpness {sc:.0f}"
           + ('  WARNING: soft, pick a stiller moment' if sc < SHARP_MIN else ''))
-    shade = Image.new('RGBA', (W, H)); sd = ImageDraw.Draw(shade)
-    for yy in range(H // 2, H):                       # darken the lower half so the title reads on any frame
-        sd.line([(0, yy), (W, yy)], fill=(0, 0, 0, int(170 * (yy - H / 2) / (H / 2))))
-    im = Image.alpha_composite(im, shade); d = ImageDraw.Draw(im); K = W / 1280
     T = e.get('titles', {})
     title = th.get('title') or next((it['card']['title'] for it in e['timeline'] if 'card' in it), None) or T.get('title', 'KAUNAS SLOWPITCH')
     sub = th.get('sub') or T.get('sub') or ('KAUNAS SLOWPITCH' if title != 'KAUNAS SLOWPITCH' else '')
     if len(title.split()) > 3:
         print(f'WARNING: thumbnail title "{title}" has {len(title.split())} words; 2-3 read at phone size')
-    if short:
-        K = W / 1080
-    big = round((190 if short else 120) * K) if len(title) <= 12 else round((150 if short else 100) * K)
-    y0 = H * (0.70 if short else 0.60)
-    ctext(d, W, y0, title.upper(), font('anton', big), (255, 255, 255, 255), 3 * K)
-    if sub:
-        ctext(d, W, y0 + big * 1.35, sub.upper(), font('dms', round((48 if short else 40) * K)), GREEN, 5 * K)
+    lines = _wrap(title.upper(), 10 if short else 12)
+    if short:                     # centred, lower middle (clear of the Shorts shelf's crop and the bottom UI)
+        cap = H * (0.068 if len(lines) == 1 else 0.058); x, align = W / 2, 'c'
+    else:                         # big type on the calmer side, so the glove / ball stays visible
+        side = th.get('side') or calm_side(im)
+        cap = H * (0.17 if len(lines) == 1 else 0.135)
+        x, align = {'left': (W * 0.05, 'l'), 'right': (W * 0.95, 'r'), 'center': (W / 2, 'c')}[side]
+    sps = [ink(l, 'anton', cap, 0.01, shadow=0.6) for l in lines]
+    s3 = ink(sub.upper(), 'poppins-medium', cap * 0.22, 0.14, TINT) if sub else None
+    lead, rg = cap * 0.22, cap * 0.30
+    block = sum(sp[3] for sp in sps) + lead * (len(sps) - 1) + 2 * rg + cap * 0.06 + (s3[3] if s3 else 0)
+    y0 = (H * 0.74 if short else H * 0.90) - block
+    if short or align == 'c':
+        im = band(im, y0 - cap * 0.8, y0 - cap * 2.2, 0.62, down=False)
+    else:
+        bw = max(sp[2] for sp in sps)
+        im = scrim(im, x + (bw * 0.45 if align == 'l' else -bw * 0.45), y0 + block * 0.6, bw * 0.95 + W * 0.08, block * 1.4 + H * 0.1, 0.58)
+    y = stack(im, [(sp, 0 if i == 0 else lead) for i, sp in enumerate(sps)], x, y0, align)
+    rule(im, x, y + rg, (W * (0.16 if short else 0.08)), cap * 0.06, align)
+    if s3:
+        put(im, s3, x, y + 2 * rg + cap * 0.06, align)
     im.convert('RGB').save(out, quality=93)
+
+
+def calm_side(im):
+    """'left' or 'right': the lower half's side with less detail (edge energy), where the title covers nothing."""
+    g = np.asarray(im.convert('L').resize((320, 180)), dtype=np.float32)[90:]
+    edge = np.abs(np.diff(g, axis=1))[:-1] + np.abs(np.diff(g, axis=0))[:, :-1]
+    return 'left' if edge[:, :110].mean() <= edge[:, -110:].mean() else 'right'
 
 
 def main(path):

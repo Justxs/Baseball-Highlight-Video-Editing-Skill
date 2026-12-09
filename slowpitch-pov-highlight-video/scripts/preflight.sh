@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run once per cloud shell before anything else:  bash scripts/preflight.sh
-# Checks ffmpeg/ffprobe and the Python modules, installs what is missing, and fetches the three OFL fonts
-# (Anton, DM Sans, Poppins) into assets/fonts/ if they are not there yet. Also runs in Git Bash on the PC
+# Checks ffmpeg/ffprobe and the Python modules, installs what is missing, and fetches the OFL fonts
+# (Anton, Poppins Regular + Medium) into assets/fonts/ if they are not there yet. Also runs in Git Bash on the PC
 # (Windows: ffmpeg from `winget install Gyan.FFmpeg`, python = `python`, set PYTHONUTF8=1).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; FD="$HERE/../assets/fonts"; ok=1
@@ -13,9 +13,9 @@ GF=https://raw.githubusercontent.com/google/fonts/main/ofl
 fetch() { [ -s "$FD/$1" ] || curl -fsSL -o "$FD/$1" "$GF/$2" || curl -fsSL -o "$FD/$1" "https://github.com/google/fonts/raw/main/ofl/$2" \
           || { rm -f "$FD/$1"; echo "could not download $1 (upload the font to assets/fonts/)"; ok=0; }; }
 fetch 'Anton-Regular.ttf' 'anton/Anton-Regular.ttf'
-fetch 'DMSans[opsz,wght].ttf' 'dmsans/DMSans%5Bopsz%2Cwght%5D.ttf'
+fetch 'Poppins-Medium.ttf' 'poppins/Poppins-Medium.ttf'
 fetch 'Poppins-Regular.ttf' 'poppins/Poppins-Regular.ttf'
 ${PY:-python3} -c "
 from PIL import ImageFont; import sys; sys.path.insert(0,'$HERE'); from common import font
-font('anton', 40); font('dms', 40); font('poppins', 40); print('fonts OK')" || ok=0
+font('anton', 40); font('poppins', 40); font('poppins-medium', 40); print('fonts OK')" || ok=0
 [ $ok = 1 ] && echo "PREFLIGHT OK" || { echo "PREFLIGHT FAILED"; exit 1; }
