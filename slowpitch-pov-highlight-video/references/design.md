@@ -59,6 +59,22 @@ recurring brand device. Do not add others such as side bars, badges or icons.
     `side` to override this.
 - **Thumbnails (Shorts):** centred in the lower middle.
 
+## Safe zones
+Adopted from [ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill)'s platform table (MIT): on a phone,
+YouTube draws its own UI over a Short. On a 1080x1920 frame it covers the **top 15 %** (status bar, search
+and menu), the **bottom 22 %** (channel name, subscribe, title, sound) and the **right 15 %** (like / comment
+/ share column); keep **5 %** clear on the left. Text the viewer has to read stays out of those bands.
+- `common.SAFE` holds the fractions. Centred Shorts text (hook plate, labels) stays inside the middle 70 % of
+  the width (`SAFE_W`): a long label or hook is set smaller rather than run under the buttons.
+- Already inside: the hook (16.5 / 20 % from the top), the labels (58.5 / 69 %).
+- Known exceptions, kept because they are the user's approved look: the **classic** layout's header title
+  sits in the top band and its KAUNAS SLOWPITCH footer in the bottom band, where YouTube's title and channel
+  line can cover it. The full layout's small mark is in the top band on purpose (brand, not information).
+- `verify.sh` writes `_chk/<file>_safe.jpg` for vertical videos: the checked frames with the bands shaded red.
+  Look at it with every Short preview.
+- Landscape videos have no overlay while playing: keep the usual 5 % title-safe border (labels sit at
+  5.5 %). The YouTube end screen covers the closing card's last 5-20 s: keep its text centred and large.
+
 ## Motion
 There is one authored move. The card text rises in and its rule grows. Labels follow the same idea: they
 slide 2.5 % in from the left (on Shorts, up) with a 0.4 s ease-out cubic.

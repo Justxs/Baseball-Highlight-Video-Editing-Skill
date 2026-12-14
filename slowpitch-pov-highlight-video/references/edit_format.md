@@ -38,6 +38,8 @@ explanations only: real edit files are plain JSON without comments.
     {"clip": "0009", "start": 64.6, "end": 68.6, "outcome": "catch",
      "zoom": {"z": 1.0, "to": 1.3, "x": 0.5, "y": 0.6}},  // push-in 1.0 -> 1.3 towards (x, y); without "to" a fixed zoom
     {"clip": "0002", "start": 133.0, "end": 142.5, "beats": 19, "outcome": "hit"},  // optional explicit length in beats
+    {"clip": "0012", "start": 40.0, "end": 47.5, "outcome": "run",
+     "stabilise": true},                             // smooth a shaky play; or {"shake": 1-10, "smooth": frames, "max_zoom": %}
     {"card": {"title": "SEE YOU ON THE FIELD", "line3": "KAUNAS SLOWPITCH · OUTDOOR TRAINING · 19 . 08 . 2026",
               "bg_clip": "0003", "bg_time": 64.4, "still": true}, "beats": 22}   // closing card on a still photo, >= 10 s
   ],
@@ -67,6 +69,12 @@ Rules:
 - `slowmo` / `fast` ranges are in source seconds, inside the play, not overlapping; factors 0.25..4.
 - `zoom`: `z` (and `to`) 1.0..2.0, `x` / `y` = the point to zoom towards, as fractions of the frame.
 - Shorts: `cx` per play (or for the whole edit) = centre of the 9:16 window in `"layout": "full"`.
+- `stabilise` (or `stabilize`): `true`, or `{"shake": 6, "smooth": 15, "max_zoom": 12}`. `shake` = how shaky
+  the play is (1-10, higher measures larger jumps), `smooth` = frames on each side the camera path is averaged
+  over, `max_zoom` = the most the frame may be enlarged (percent) to hide the moving edges. The render
+  measures the shake and prints the zoom it needs; above `max_zoom` it zooms `max_zoom` and only removes part
+  of the shake. Needs ffmpeg with vidstab (`check.py` says so if missing). Slow motion and `fast` are
+  applied first, so the smoothing works on what the viewer sees.
 - `check.py` prints every segment with how far it runs past `end`, and lists problems (length cap, BPM
   vs the music's sidecar JSON, music too short, segment past the end of its clip, missing clips).
   `render.py` runs the same checks and refuses to render while any remain.

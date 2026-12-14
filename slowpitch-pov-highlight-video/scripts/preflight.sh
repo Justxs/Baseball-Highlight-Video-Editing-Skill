@@ -7,6 +7,8 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; FD="$HERE/../assets/fonts"; ok=1
 PY=python3; command -v python3 >/dev/null && python3 -c '' 2>/dev/null || PY=python
 for b in ffmpeg ffprobe $PY; do command -v $b >/dev/null || { echo "MISSING: $b"; ok=0; }; done
+ffmpeg -hide_banner -filters 2>/dev/null | grep -q vidstabdetect \
+  || echo "NOTE: this ffmpeg has no vidstab: plays marked \"stabilise\" will be refused (winget install Gyan.FFmpeg has it)"
 ${PY:-python3} -c "import numpy, scipy, PIL" 2>/dev/null || { echo "installing numpy scipy pillow"; pip install -q numpy scipy pillow || ok=0; }
 mkdir -p "$FD"
 GF=https://raw.githubusercontent.com/google/fonts/main/ofl

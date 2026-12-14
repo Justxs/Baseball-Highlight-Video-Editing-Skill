@@ -17,7 +17,7 @@ Section names for --sections: intro, main (or verse), build, drop (or chorus), b
 outro. Card positions and the best play can be matched by passing explicit sections.
 Each section type gets a seeded 4-bar melody (question and answer, chord tones on the strong beats),
 played A then A' (new ending), so choruses come back recognisably but nothing loops for minutes.
-Output: 48 kHz stereo 24-bit WAV, two-pass loudness-normalised to --lufs (default -14), true peak -1 dBTP.
+Output: 48 kHz stereo 24-bit WAV, two-pass loudness-normalised to --lufs (default -14), true peak -1.5 dBTP (common.loudnorm).
 A new style every video (the user's rule): the style must not be one of the last RECENT different styles in
 references/history.md; --allow-repeat overrides (only when the user asks for a style again).
 """
@@ -619,14 +619,11 @@ def recent_styles(path=HISTORY, n=RECENT):
 
 
 def master(mix, out, lufs):
+    from common import loudnorm
     tmp = tempfile.mktemp(suffix='.wav')
     wavfile.write(tmp, SR, (mix * 32767).astype(np.int16))
-    r = subprocess.run(['ffmpeg', '-hide_banner', '-i', tmp, '-af', f'loudnorm=I={lufs}:TP=-1.5:LRA=11:print_format=json',
-                        '-f', 'null', '-'], capture_output=True, text=True).stderr
-    m = json.loads(r[r.rindex('{'):r.rindex('}') + 1])
-    af = (f"loudnorm=I={lufs}:TP=-1.5:LRA=11:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
-          f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', tmp, '-af', af, '-ar', str(SR), '-c:a', 'pcm_s24le', out], check=True)
+    r = loudnorm(tmp, out, ['-ar', str(SR), '-c:a', 'pcm_s24le'], lufs=lufs)
+    print(f"loudness {r['I']:.1f} LUFS, true peak {r['TP']:.1f} dBTP ({r['mode']})", file=sys.stderr)
     os.remove(tmp)
 
 
