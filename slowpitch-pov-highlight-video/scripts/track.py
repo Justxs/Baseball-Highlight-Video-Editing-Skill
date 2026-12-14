@@ -5,7 +5,8 @@
 
 Finds the tempo and the beat grid (librosa), picks the downbeat (bar start) and cuts the track so that
 t = 0 is a downbeat at or after --from (the edit's beat grid starts at 0, like a music.py track),
-two-pass loudness-normalises to -14 LUFS (true peak -1.5) and writes OUT.wav (48 kHz, 24-bit) plus
+two-pass loudness-normalises to -14 LUFS (true peak -1.5; common.loudnorm limits sharp peaks first
+when a quiet track would otherwise miss the target) and writes OUT.wav (48 kHz, 24-bit) plus
 OUT.json: bpm (checked by check.py), bar_s, sections by energy (intro / main / drop / break, whole bars)
 and section_starts in seconds, so Shorts can start on a drop and the opening card on a quiet part.
 Library tracks are produced at a fixed tempo, so a straight line through the tracked beats gives the
@@ -122,20 +123,17 @@ sections = [[nm, n] for nm, (v, n) in zip(names, merged)]
 starts = [[k, round(sum(n for _, n in sections[:j]) * bar, 3)] for j, (k, _) in enumerate(sections)]
 # cut at t0, two-pass loudness
 af = f"atrim=start={t0:.6f},asetpts=PTS-STARTPTS"
-r = subprocess.run(['ffmpeg', '-hide_banner', '-i', a.src, '-af', af + f',loudnorm=I={a.lufs}:TP=-1.5:LRA=11:print_format=json',
-                    '-f', 'null', '-'], capture_output=True, text=True).stderr
-j = json.loads(r[r.rindex('{'):r.rindex('}') + 1])
-af += (f",loudnorm=I={a.lufs}:TP=-1.5:LRA=11:measured_I={j['input_i']}:measured_TP={j['input_tp']}:measured_LRA={j['input_lra']}"
-       f":measured_thresh={j['input_thresh']}:offset={j['target_offset']}:linear=true")
-subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', a.src, '-af', af, '-ar', '48000', '-c:a', 'pcm_s24le', a.out], check=True)
+from common import loudnorm
+ln = loudnorm(a.src, a.out, ['-ar', '48000', '-c:a', 'pcm_s24le'], af=af, lufs=a.lufs)
 secs_len = float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', a.out],
                                 capture_output=True, text=True).stdout)
 info = dict(out=a.out, style='library', source_file=os.path.basename(a.src), bpm=bpm, bar_s=round(bar, 6),
             cut_at=round(t0, 4), grid_error_ms=round(float(err), 1), seconds=round(secs_len, 3),
+            lufs=ln['I'], true_peak=ln['TP'], peaks_limited_db=ln['limited'],
             sections=sections, section_starts=starts,
             credit=dict(title=a.title, artist=a.artist, license=a.license, source=a.source, text=a.credit))
 json.dump(info, open(os.path.splitext(a.out)[0] + '.json', 'w'), indent=1)
-print(json.dumps({k: info[k] for k in ('bpm', 'cut_at', 'grid_error_ms', 'seconds', 'section_starts')}))
+print(json.dumps({k: info[k] for k in ('bpm', 'cut_at', 'grid_error_ms', 'seconds', 'lufs', 'true_peak', 'section_starts')}))
 if err > 15:
     print('WARNING: beats do not sit on one straight grid (live drummer or tempo changes?): cuts may drift; '
           'listen to the preview or pick another track')

@@ -34,6 +34,13 @@ GREEN = TINT                           # old name
 
 NEGATIVE = {'drop', 'dropped', 'miss', 'missed', 'error', 'fumble', 'whiff', 'strikeout', 'foul', 'bad'}
 LABEL_S = 1.8                          # play label on screen (s)
+# Shorts safe zone (fractions of the frame YouTube's own UI covers on a phone: top 15 %, bottom 22 %, right 15 %;
+# keep 5 % on the left). The top band is only covered at the corners (back / search / menu icons) and by the
+# status bar, so centred titles may sit there; the bottom band (channel, title, sound) is covered across the
+# width. Centred text stays inside the middle SAFE_W of the width, clear of the button column.
+SAFE = {'top': 0.15, 'bottom': 0.22, 'left': 0.05, 'right': 0.15}
+SAFE_W = 1 - 2 * SAFE['right']
+CLASSIC_TOP = 330 / 1920               # classic Shorts: top of the 4:5 picture (header above, empty bar below)
 HOOK_S = 2.0                           # Shorts text hook on screen (s)
 
 
@@ -176,6 +183,13 @@ def play_errors(e, it, where):
                 errs.append(f"{where}: zoom.{k} is a fraction of the frame, 0..1")
     if not 0 <= it.get('cx', 0.5) <= 1:
         errs.append(f"{where}: cx (Short crop centre) is a fraction of the width, 0..1")
+    o = stab_opts(it)
+    if o:
+        if not has_filter('vidstabdetect'):
+            errs.append(f"{where}: \"stabilise\" needs ffmpeg with libvidstab (the Gyan full build has it), "
+                        f"or remove the key")
+        if not (1 <= o['shake'] <= 10 and 1 <= o['smooth'] <= 60 and 2 <= o['max_zoom'] <= 25):
+            errs.append(f"{where}: stabilise shake 1..10, smooth 1..60 frames, max_zoom 2..25 percent")
     return errs
 
 
@@ -237,6 +251,121 @@ def grab(src, t, w=640, h=360, vf=None):
 def duration(src):
     return float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', src],
                                 capture_output=True, text=True).stdout)
+
+
+# ---- loudness (YouTube plays everything at -14 LUFS: louder is turned down, quieter stays quiet) -------------
+LUFS = -14.0          # integrated loudness target of every mix
+TP = -1.5             # true-peak target of the mix: the AAC encode adds a few tenths, so the file stays under TP_MAX
+TP_MAX = -1.0         # true-peak ceiling of a finished file (qc.py)
+LUFS_TOL = 1.0        # a finished file within +-1 LU of LUFS is on target (qc.py)
+
+
+def _loudnorm_json(cmd):
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace').stderr
+    if '{' not in r:
+        raise SystemExit('ffmpeg loudnorm failed:\n' + r[-800:])
+    return json.loads(r[r.rindex('{'):r.rindex('}') + 1])
+
+
+def measure_loudness(src, af=''):
+    """Integrated loudness (LUFS), true peak (dBTP, 4x oversampled) and LRA of src's first audio stream
+    after the filter chain af. {'I': .., 'TP': .., 'LRA': .., 'thresh': ..}; I is -inf for silence."""
+    m = _loudnorm_json(['ffmpeg', '-hide_banner', '-nostdin', '-i', src, '-map', '0:a:0', '-vn', '-af',
+                        (af + ',' if af else '') + f'loudnorm=I={LUFS}:TP={TP}:LRA=11:print_format=json', '-f', 'null', '-'])
+    return {'I': float(m['input_i']), 'TP': float(m['input_tp']), 'LRA': float(m['input_lra']),
+            'thresh': float(m['input_thresh'])}
+
+
+def loudnorm(src, out, out_args, af='', lufs=LUFS, tp=TP, _depth=0):
+    """Two-pass EBU R128 loudness normalisation of src's audio (after the filter chain af) to `lufs` LUFS with
+    the true peak at or under `tp` dBTP; ffmpeg writes `out` with out_args (codec, maps, ...).
+    Pass 1 measures, pass 2 applies ONE fixed gain (loudnorm linear mode: no pumping on the drops).
+    ffmpeg only keeps linear mode when that gain leaves the true peak under tp and the measured LRA is under
+    the LRA target; otherwise it silently switches to dynamic compression and misses the target (a quiet
+    library track with sharp drum hits). So: the LRA target is raised to the track's own LRA, and when the gain
+    would push the peaks over tp, a transparent look-ahead limiter (alimiter, delay compensated) first
+    shaves just those peaks, re-measured until the gain fits. The written file is measured again, and written
+    once more with a lower peak target if resampling or the encoder lifted its true peak over tp.
+    Returns {'I', 'TP' (of the written file), 'mode' ('linear' / 'dynamic'), 'limited' (dB of peak shaved)}."""
+    pre = af; peak0 = None
+    for _ in range(5):
+        m = measure_loudness(src, pre)
+        if m['I'] == float('-inf'):
+            raise SystemExit(f'{src}: the audio is silent, nothing to normalise')
+        peak0 = m['TP'] if peak0 is None else peak0
+        gain = lufs - m['I']; over = m['TP'] + gain - tp
+        if over <= 0:
+            break
+        # limiter ceiling in the input's own level, so that +gain lands the peaks under tp (0.3 dB spare for the
+        # true peak; the limiter runs at 4x the sample rate, so it catches the peaks between samples too).
+        # Limiting lowers the loudness a little, so measure again.
+        ceil = min(0.0, max(m['TP'] - over - 0.3, -23.5))             # alimiter's range is 0.0625..1 (-24 dB)
+        pre = (af + ',' if af else '') + (f'aresample=192000,alimiter=limit={10 ** (ceil / 20):.5f}:attack=5:release=60:'
+                                          'level=disabled:latency=1')
+    shaved = max(0.0, peak0 - m['TP'])
+    lra = min(50.0, max(11.0, m['LRA'] + 1.0))
+    chain = ((pre + ',') if pre else '') + (
+        f"loudnorm=I={lufs}:TP={tp}:LRA={lra:g}:measured_I={m['I']}:measured_TP={m['TP']}:measured_LRA={m['LRA']}:"
+        f"measured_thresh={m['thresh']}:offset=0:linear=true:print_format=json")
+    r = _loudnorm_json(['ffmpeg', '-hide_banner', '-nostdin', '-y', '-i', src, '-af', chain, *out_args, out])
+    got = measure_loudness(out)          # the written file: resampling / the encoder can lift the peaks again
+    res = {'I': got['I'], 'TP': got['TP'], 'mode': r['normalization_type'], 'limited': round(shaved, 1)}
+    if got['TP'] > tp + 0.1 and _depth < 2:      # aim lower by the overshoot and write it again
+        return loudnorm(src, out, out_args, af, lufs, tp - (got['TP'] - tp) - 0.2, _depth + 1)
+    if res['mode'] != 'linear':
+        print(f"WARNING loudness: ffmpeg fell back to dynamic normalisation for {os.path.basename(out)} "
+              f"({res['I']:.1f} LUFS, {res['TP']:.1f} dBTP)")
+    return res
+
+
+def has_filter(name, _cache={}):
+    """Is this ffmpeg filter compiled in? (vidstab needs a build with libvidstab, e.g. Gyan's full build.)"""
+    if 'list' not in _cache:
+        _cache['list'] = subprocess.run(['ffmpeg', '-hide_banner', '-filters'], capture_output=True, text=True).stdout
+    return f' {name} ' in _cache['list']
+
+
+# ---- stabilisation (optional, per play: "stabilise": true) ---------------------------------------------------
+STAB_DETECT_W = 1280          # motion is measured at proxy width (fast at 4K too) and scaled to the frame
+
+
+def stab_opts(it):
+    """A play's stabilisation settings, or None. "stabilise": true, or {"shake": 1-10 (how shaky, default 6),
+    "smooth": frames each side the camera path is averaged over (default 15, ~0.5 s), "max_zoom": percent the
+    frame may be enlarged to hide the moving edges (default 12: sharp from the 4K original)}. "stabilize" is accepted too."""
+    s = it.get('stabilise', it.get('stabilize'))
+    if not s:
+        return None
+    s = {} if s is True else dict(s)
+    return {'shake': int(s.get('shake', 6)), 'smooth': int(s.get('smooth', 15)), 'max_zoom': float(s.get('max_zoom', 12))}
+
+
+def stab_transform(it, src_wh, need_zoom, trf='stab.trf'):
+    """vidstabtransform for a play. need_zoom = the zoom (percent) vid.stab needs to hide every moving edge with
+    full smoothing (stab_detect measures it). Up to max_zoom: exactly that zoom (optzoom=1). Shakier than that:
+    max_zoom, and the corrections are capped to what that margin covers, so the frame never shows a black
+    edge and only part of the shake is removed. `trf` is a bare file name: ffmpeg runs with its folder as cwd
+    (a Windows C:/ path breaks filter-option parsing). The format is pinned on both sides: vid.stab aborts
+    or crashes when ffmpeg negotiates RGB for it (the grade's colorchannelmixer right after asks for RGB), and
+    it works in 8 bit, so a stabilised play loses the 10-bit headroom."""
+    o = stab_opts(it); w, h = src_wh
+    base = f"format=yuv420p,vidstabtransform=input={trf}:smoothing={o['smooth']}:interpol=bicubic:"
+    if need_zoom <= o['max_zoom']:
+        return base + "optzoom=1:crop=black,format=yuv420p"
+    z = o['max_zoom']; m = h * (1 - 1 / (1 + z / 100)) / 2           # margin per edge at the frame's height
+    return base + (f"zoom={z:g}:optzoom=0:crop=black:maxshift={max(1, round(0.65 * m))}:"
+                   f"maxangle={0.35 * m / (w / 2):.5f},format=yuv420p")
+
+
+def scale_trf(path, k):
+    """Scale vidstabdetect's local motions (measured at STAB_DETECT_W) by k to the frame the transform runs on."""
+    import re
+    if abs(k - 1) < 1e-3:
+        return
+    s = open(path).read()
+    s = re.sub(r'\(LM (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) ',
+               lambda g: '(LM ' + ' '.join(str(round(int(x) * k)) for x in g.groups()) + ' ', s)
+    open(path, 'w').write(s)
 
 
 def font(kind, size, weight=800):
@@ -320,8 +449,8 @@ def stack(im, lines, x, y, align='c', gap=None):
 
 def short_overlay(e, W, H, path):
     """Titles for a vertical Short, drawn at any 9:16 size (layout designed at 1080x1920).
-    layout "classic" (default, the Warsaw look): header title + sub on top, rule + footer at the bottom, both on
-    the blurred bars. layout "full": the picture fills the screen; a small KAUNAS SLOWPITCH mark + sub at the top
+    layout "classic" (default, the Warsaw look): KAUNAS SLOWPITCH mark, title, sub · footer_sub and the rule, all
+    in the top bar above the picture; the bottom bar is left empty for YouTube's own title and channel line. layout "full": the picture fills the screen; a small KAUNAS SLOWPITCH mark + sub at the top
     centre on a soft top shade, below YouTube's own top buttons and clear of the right-hand button column and
     the bottom caption area."""
     from PIL import Image
@@ -335,15 +464,21 @@ def short_overlay(e, W, H, path):
             lines.append((ink(sub, 'poppins-medium', 26 * K, 0.16, TINT), 24 * K))
         stack(im, lines, W / 2, 168 * K)
         im.save(path); return
-    lines = [(ink(T.get('title', '').upper(), 'anton', 110 * K, 0.03), 0)]
-    if sub:
-        lines.append((ink(sub, 'poppins-medium', 30 * K, 0.14 if len(sub) < 20 else 0.06, TINT), 34 * K))
-    stack(im, lines, W / 2, 84 * K)
-    rule(im, W / 2, 1664 * K, 140 * K, 6 * K, 'c')
-    lines = [(ink(T.get('footer', 'KAUNAS SLOWPITCH').upper(), 'anton', 52 * K, 0.04), 0)]
-    if T.get('footer_sub'):
-        lines.append((ink(T['footer_sub'].upper(), 'poppins-medium', 24 * K, 0.16, TINT), 24 * K))
-    stack(im, lines, W / 2, 1700 * K)
+    # classic: everything to be read sits in the header, above the picture. The bottom bar stays empty: on a
+    # phone YouTube's channel name, title and sound line cover it (references/design.md, safe zones).
+    def fit(sp, f):                                  # shrink a line that would run under the corner icons
+        return sp if sp[2] <= W * SAFE_W else f(W * SAFE_W / sp[2])
+    brand = T.get('footer', 'KAUNAS SLOWPITCH').upper()
+    lines = [(fit(ink(brand, 'anton', 34 * K, 0.06), lambda k: ink(brand, 'anton', 34 * K * k, 0.06)), 0)]
+    title = T.get('title', '').upper()
+    lines.append((fit(ink(title, 'anton', 100 * K, 0.03), lambda k: ink(title, 'anton', 100 * K * k, 0.03)), 26 * K))
+    line3 = ' · '.join(x for x in (sub, T.get('footer_sub', '').upper()) if x)
+    if line3:
+        tr = 0.14 if len(line3) < 20 else 0.08
+        lines.append((fit(ink(line3, 'poppins-medium', 26 * K, tr, TINT),
+                          lambda k: ink(line3, 'poppins-medium', 26 * K * k, tr, TINT)), 28 * K))
+    y = stack(im, lines, W / 2, 58 * K)
+    rule(im, W / 2, y + 22 * K, 140 * K, 6 * K, 'c')
     im.save(path)
 
 
@@ -367,16 +502,21 @@ def text_overlay(e, text, kind, W, H, path):
     if kind == 'hook':
         K = H / 1920; cap = (100 if full else 88) * K
         sps = [ink(l, 'anton', cap, 0.02, shadow=0) for l in _wrap(s, 16)]
+        wide = max(sp[2] for sp in sps) + 88 * K
+        if wide > W * SAFE_W:                       # the plate stays clear of YouTube's right-hand buttons
+            cap *= W * SAFE_W / wide; sps = [ink(l, 'anton', cap, 0.02, shadow=0) for l in _wrap(s, 16)]
         lead = cap * 0.42; rg = cap * 0.40; rh = 7 * K; px, py = 44 * K, 40 * K
         bw = max(sp[2] for sp in sps) + 2 * px
         bh = sum(sp[3] for sp in sps) + lead * (len(sps) - 1) + rg + rh + 2 * py
-        y0 = H * e.get('titles', {}).get('hook_y', 0.20 if full else 0.165)   # move it off the ball
+        y0 = H * e.get('titles', {}).get('hook_y', 0.20)   # inside the picture, under the header; move it off the ball
         ImageDraw.Draw(im).rounded_rectangle(((W - bw) / 2, y0, (W + bw) / 2, y0 + bh), radius=12 * K, fill=PLATE)
         y = stack(im, [(sp, 0 if i == 0 else lead) for i, sp in enumerate(sps)], W / 2, y0 + py)
         rule(im, W / 2, y + rg, 120 * K, rh, 'c')
         im.save(path); return
     if short:
         K = H / 1920; sp = ink(s, 'anton', 86 * K, 0.02); y = H * (0.585 if full else 0.69)
+        if sp[2] > W * SAFE_W:                      # a long label shrinks rather than run under the buttons
+            sp = ink(s, 'anton', 86 * K * W * SAFE_W / sp[2], 0.02)
         im = scrim(im, W / 2, y + sp[3] * 0.75, W * 0.9, sp[3] * 2.6, 0.45)
         put(im, sp, W / 2, y, 'c'); rule(im, W / 2, y + sp[3] + 26 * K, 120 * K, 6 * K, 'c')
     else:

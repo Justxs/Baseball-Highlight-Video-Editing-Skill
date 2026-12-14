@@ -11,8 +11,8 @@ Warsaw tournament aftermovie, three training videos and the Warsaw final Shorts;
 video was made end to end on the PC (find plays → preview → GPU final in ~5 min).
 
 Scripts are in `scripts/`. Details: `references/edit_format.md` (the edit file), `references/history.md`
-(past videos and the music they used), `references/design.md` (type, colour, layout and motion rules for every
-on-screen graphic: follow it when adding or changing one).
+(past videos and the music they used), `references/design.md` (type, colour, layout, Shorts safe zones and
+motion rules for every on-screen graphic: follow it when adding or changing one).
 
 ## The user's standing preferences (non-negotiable)
 
@@ -32,7 +32,8 @@ on-screen graphic: follow it when adding or changing one).
    on a 0.25 s strip for every play.
    **Order:** keep plays in shooting order (clip number, then time). A warm-up throw placed after the
    batting was noticed at once.
-2. **No game sound.** Original, royalty-free music only (`music.py`). Cuts land on the beat. -14 LUFS.
+2. **No game sound.** Original, royalty-free music only (`music.py`). Cuts land on the beat. -14 LUFS with
+   the true peak under -1 dBTP (YouTube's level; `qc.py` checks every rendered file).
 3. **Colour-corrected and high quality.** Final from the 4K originals, HEVC Main10.
 4. **Preview first.** Send a preview for approval; the final starts only after a yes.
 5. **Branding:** "KAUNAS SLOWPITCH" plus event titles like "WARSAW SLOWPITCH TOURNAMENT 2026". Keep
@@ -139,8 +140,14 @@ only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
   a whole number of bars so it **loops** on the beat (a looping Short has no fade-out). `"layout": "full"`
   fills the screen with a 9:16 window that follows `cx` per play (set it so the ball / glove stays in
   frame) and keeps only a small KAUNAS SLOWPITCH mark; the default `"classic"` is the Warsaw look with
-  header and footer bars. Make one of each for a session and let the user compare in YouTube Studio
+  the blurred bars: since 2026-12-14 all its text (mark, title, sub · footer_sub) is in the top bar and the
+  bottom bar is left empty, because YouTube's channel name and title cover it on a phone. Make one of each for a session and let the user compare in YouTube Studio
   ("viewed vs. swiped away") before switching for good.
+- **Stabilise only what shakes**: `"stabilise": true` on a play whose picture jitters (running to a ball,
+  a jog to first with RockSteady off, the camera knocked). It smooths the camera path (~0.5 s), zooms just
+  enough to hide the moving edges (up to `max_zoom`, 12 %), never shows a black edge. Not on calm plays: the
+  zoom costs framing, and a deliberate head turn to follow the ball is motion the viewer should see. Judge it
+  on the preview (it is stabilised there too).
 - **Dead stretches**: before every preview, `sheets.py plays EDIT.json plays.jpg` and look at each row;
   trim or `fast` anything that is only grass, dirt or sky (a fly ball in the sky is action, keep it).
 - **Packaging**: `youtube.titles` = 3 title options that lead with the moment and keep place / year /
@@ -152,6 +159,12 @@ only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
 
 Track it with a checklist: preflight → proxies → plays → music → preview → approval → assets → GPU final →
 verify → deliver. `S=scripts` below; run from `_work\`.
+
+**A render is done only when its output check passes.** `render.py preview` and `final.py` end by running
+`qc.py` on the file they wrote (codec, size, 29.97 fps, frame count, audio as long as the video, -14 LUFS
+±1, true peak <= -1 dBTP, Short length); a loudness miss is fixed in place (audio re-normalised, video
+copied), anything else stops with FAIL rows. Report from its `QC PASS` line, never from memory, and never
+send a file whose check failed without saying which row.
 
 ### 0. Preflight
 `bash $S/preflight.sh` → checks ffmpeg, installs missing Python modules (numpy, scipy, Pillow), fetches
@@ -224,12 +237,14 @@ promised safe on YouTube: say so if the video also goes to TikTok. Log the track
 ```bash
 python $S/check.py edit1.json [edit2.json ...]           # render.py refuses to run while problems remain
 python $S/grade.py stats edit1.json [edit2.json ...]      # colorstats.json (play clips + card backgrounds)
-python $S/render.py preview edit1.json                    # out/<name>_preview.mp4 (animated cards included)
-bash $S/verify.sh out/<name>_preview.mp4 <frames> 1 3 5 ...   # frames, loudness, frame sheet
+python $S/render.py preview edit1.json                    # out/<name>_preview.mp4 (animated cards included) + QC
+bash $S/verify.sh out/<name>_preview.mp4 <frames> 1 3 5 ...   # QC, frame sheet (+ Shorts safe-zone sheet)
 python $S/youtube.py edit1.json [...]                     # out/<name>_youtube.md + _thumb.jpg / _thumb2 / _thumb3 (from 4K)
 python $S/sheets.py rejects edit1.json out/<name>_left_out.jpg   # plays left out, with the reason
 ```
-Look at the sheet: plays complete (catch + throw visible), crop keeps the action, titles readable.
+Look at the sheet: plays complete (catch + throw visible), crop keeps the action, titles readable. For a
+Short also look at `_safe.jpg`: hook, labels and anything else to be read stay out of the red bands
+(YouTube's own buttons and captions cover them on a phone).
 Look at every thumbnail too: it must be sharp (the user rejected blurry ones). `youtube.py` grabs it from
 the 4K original and takes the sharpest frame within ±0.6 s of `thumb.time`; pick a moment where the camera
 is still (ball in the sky, ball on the plate, a floodlit field), set `thumb.x` so a Short's 9:16 crop keeps
@@ -249,19 +264,22 @@ python $S/final.py edit1.json C:/Videos/<Project>/<name>_4K.mp4 --originals "<4K
 `render.py assets` reads the 4K originals for the cards (`originals_dir`, ~4 min for two cards).
 `final.py` decodes each play from the 4K original on the GPU, applies the same grade chain as the preview,
 lays Shorts out like the preview, and encodes HEVC Main10 NVENC (VBR 70/100 Mbps for 4K, 50/80 for Shorts),
-AAC 320, joined frame-exactly. Measured: ~11 fps per job at 4K, the 1:59 Aug 19 video in ~5 minutes.
+AAC 320, joined frame-exactly, then runs `qc.py` on the result. Stabilised plays are measured first (a few
+seconds each) and smoothed on the CPU (~13 fps at 4K, in 8 bit), so each one adds about its own length in
+seconds to the render. Measured: ~11 fps per job at 4K, the 1:59 Aug 19 video in ~5 minutes.
 Optional speed-up: copy the used originals from an external drive to `C:\Videos\<Project>\source\` first
 (if C: has room) and pass that as `--originals`. Tell the user the ETA before starting.
 
 ### 6. Verify
-`REF=out/<name>_preview.mp4 bash $S/verify.sh <final>.mp4 <frames> <times>` → codec/size, frames OK,
-≈ -14 LUFS, sheet, and an SSIM score per time against the approved preview. On fast POV motion the SSIM
+`REF=out/<name>_preview.mp4 bash $S/verify.sh <final>.mp4 <frames> <times>` → the QC rows and line,
+sheet, and an SSIM score per time against the approved preview. On fast POV motion the SSIM
 vs the 720p preview can drop to ~0.55 while the frames match (the 4K grass is just sharper): look at the
-CHECK frames side by side before worrying. If loudness is off, remux the `_Music.wav`
-(`-map 0:v -map 1:a -c:v copy`) instead of re-rendering. Delete `_chk/`.
+CHECK frames side by side before worrying. If loudness or true peak is off, `python $S/qc.py
+<final>.mp4 --fix` re-normalises the audio in place (video stream-copied) instead of re-rendering. Delete `_chk/`.
 
 ### 7. Deliver
-Report the path, specs (resolution, fps, codec, bitrate, encoder), length and loudness, render time, and
+Report the path, the `QC PASS` line (length, resolution, fps, codec, bitrate, audio, loudness, true peak),
+the encoder and render time, and
 attach `<name>_youtube.md` (title options, description with chapters, tags, the "when uploading" list:
 Related video for Shorts, end screen, playlist, Test & Compare) and the thumbnails. Add the
 `references/history.md` line (date, event, format, style, BPM, seed) to the skill repo
@@ -306,3 +324,13 @@ files) → Delete → check that the "permanently delete N items" count matches 
   ball against the sky, wide shots of the field). Look at the plays sheet instead.
 - Dusk footage between sunset and the floodlights (Aug 26 clips 0029–0030) is too dark to use even with the
   grade's maximum gamma (1.5): leave it out and say so. Floodlit footage grades fine.
+- Previews measured -0.4 / -0.9 dBTP true peak (Dec 2026): the mix was normalised to -1.5 dBTP but the AAC
+  encode lifted the peaks, and nothing measured the finished file. `common.loudnorm` now measures what it
+  wrote and aims lower when needed, and `qc.py` checks every output. A quiet library track with sharp drum
+  hits made ffmpeg's loudnorm fall back to dynamic mode and land at -16.7 LUFS: it now limits those peaks
+  first so the one-gain (linear) mode hits -14.
+- vid.stab aborts or crashes (SIGSEGV) when ffmpeg hands it RGB frames, which the grade's colorchannelmixer
+  asks for: the stabilise filter pins `format=yuv420p` on both sides.
+- 10-bit is not HDR: the Osmo originals are 10-bit SDR (BT.709, normal colour). A clip filmed in D-Log M or
+  HLG (`ffprobe` color_transfer `arib-std-b67`) looks flat or wrong through the grade: say so rather than
+  push the grade.

@@ -10,7 +10,7 @@ colorize, polish).
 | Role | Face | Where |
 |---|---|---|
 | Display | Anton, uppercase | card title + sub, labels, hook, Shorts header/mark, thumbnail title |
-| Secondary | Poppins **Medium**, uppercase, tracked 0.14 to 0.16 em | card third line, Shorts sub / footer line, thumbnail sub |
+| Secondary | Poppins **Medium**, uppercase, tracked 0.08 to 0.16 em | card third line, Shorts sub line (sub · footer_sub), thumbnail sub |
 
 - Sizes are set by **capital height** (`common.ink(text, kind, cap)`), not point size, so every role keeps
   the same size whatever the font metrics.
@@ -58,6 +58,25 @@ recurring brand device. Do not add others such as side bars, badges or icons.
   - The title goes on the calmer side of the frame (`calm_side`), so the glove and ball stay clear. Set
     `side` to override this.
 - **Thumbnails (Shorts):** centred in the lower middle.
+
+## Safe zones
+Adopted from [ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill)'s platform table (MIT): on a phone,
+YouTube draws its own UI over a Short. On a 1080x1920 frame: the **bottom 22 %** across the whole width
+(channel name, subscribe, title, sound), the **right 15 %** (like / comment / share column), and at the top
+the status bar plus the icons in the corners (back, search, menu). Keep **5 %** clear on the left. Text the
+viewer has to read stays out of those areas.
+- `common.SAFE` holds the fractions. Centred Shorts text (hook plate, labels, the classic header lines) stays
+  inside the middle 70 % of the width (`SAFE_W`): a long line is set smaller rather than run under the icons.
+- **Classic layout** (since 2026-12-14): every line sits in the header above the picture: the KAUNAS
+  SLOWPITCH mark, the title, `sub · footer_sub` and the green rule. The picture starts at 17.2 %
+  (`CLASSIC_TOP`) and the bottom bar is left empty for YouTube's own text (the footer used to sit there and
+  was covered by the channel line and title).
+- The hook plate sits at 20 % (both layouts), just inside the picture; the labels at 58.5 / 69 %.
+- The full layout's small mark is centred at the top, between the corner icons.
+- `verify.sh` writes `_chk/<file>_safe.jpg` for vertical videos: the checked frames with the covered areas
+  shaded red. Look at it with every Short preview.
+- Landscape videos have no overlay while playing: keep the usual 5 % title-safe border (labels sit at
+  5.5 %). The YouTube end screen covers the closing card's last 5-20 s: keep its text centred and large.
 
 ## Motion
 There is one authored move. The card text rises in and its rule grows. Labels follow the same idea: they
