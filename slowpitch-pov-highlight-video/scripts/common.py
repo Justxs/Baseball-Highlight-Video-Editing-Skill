@@ -35,9 +35,12 @@ GREEN = TINT                           # old name
 NEGATIVE = {'drop', 'dropped', 'miss', 'missed', 'error', 'fumble', 'whiff', 'strikeout', 'foul', 'bad'}
 LABEL_S = 1.8                          # play label on screen (s)
 # Shorts safe zone (fractions of the frame YouTube's own UI covers on a phone: top 15 %, bottom 22 %, right 15 %;
-# keep 5 % on the left). Centred text stays inside the middle SAFE_W of the width, clear of the button column.
+# keep 5 % on the left). The top band is only covered at the corners (back / search / menu icons) and by the
+# status bar, so centred titles may sit there; the bottom band (channel, title, sound) is covered across the
+# width. Centred text stays inside the middle SAFE_W of the width, clear of the button column.
 SAFE = {'top': 0.15, 'bottom': 0.22, 'left': 0.05, 'right': 0.15}
 SAFE_W = 1 - 2 * SAFE['right']
+CLASSIC_TOP = 330 / 1920               # classic Shorts: top of the 4:5 picture (header above, empty bar below)
 HOOK_S = 2.0                           # Shorts text hook on screen (s)
 
 
@@ -446,8 +449,8 @@ def stack(im, lines, x, y, align='c', gap=None):
 
 def short_overlay(e, W, H, path):
     """Titles for a vertical Short, drawn at any 9:16 size (layout designed at 1080x1920).
-    layout "classic" (default, the Warsaw look): header title + sub on top, rule + footer at the bottom, both on
-    the blurred bars. layout "full": the picture fills the screen; a small KAUNAS SLOWPITCH mark + sub at the top
+    layout "classic" (default, the Warsaw look): KAUNAS SLOWPITCH mark, title, sub · footer_sub and the rule, all
+    in the top bar above the picture; the bottom bar is left empty for YouTube's own title and channel line. layout "full": the picture fills the screen; a small KAUNAS SLOWPITCH mark + sub at the top
     centre on a soft top shade, below YouTube's own top buttons and clear of the right-hand button column and
     the bottom caption area."""
     from PIL import Image
@@ -461,15 +464,21 @@ def short_overlay(e, W, H, path):
             lines.append((ink(sub, 'poppins-medium', 26 * K, 0.16, TINT), 24 * K))
         stack(im, lines, W / 2, 168 * K)
         im.save(path); return
-    lines = [(ink(T.get('title', '').upper(), 'anton', 110 * K, 0.03), 0)]
-    if sub:
-        lines.append((ink(sub, 'poppins-medium', 30 * K, 0.14 if len(sub) < 20 else 0.06, TINT), 34 * K))
-    stack(im, lines, W / 2, 84 * K)
-    rule(im, W / 2, 1664 * K, 140 * K, 6 * K, 'c')
-    lines = [(ink(T.get('footer', 'KAUNAS SLOWPITCH').upper(), 'anton', 52 * K, 0.04), 0)]
-    if T.get('footer_sub'):
-        lines.append((ink(T['footer_sub'].upper(), 'poppins-medium', 24 * K, 0.16, TINT), 24 * K))
-    stack(im, lines, W / 2, 1700 * K)
+    # classic: everything to be read sits in the header, above the picture. The bottom bar stays empty: on a
+    # phone YouTube's channel name, title and sound line cover it (references/design.md, safe zones).
+    def fit(sp, f):                                  # shrink a line that would run under the corner icons
+        return sp if sp[2] <= W * SAFE_W else f(W * SAFE_W / sp[2])
+    brand = T.get('footer', 'KAUNAS SLOWPITCH').upper()
+    lines = [(fit(ink(brand, 'anton', 34 * K, 0.06), lambda k: ink(brand, 'anton', 34 * K * k, 0.06)), 0)]
+    title = T.get('title', '').upper()
+    lines.append((fit(ink(title, 'anton', 100 * K, 0.03), lambda k: ink(title, 'anton', 100 * K * k, 0.03)), 26 * K))
+    line3 = ' · '.join(x for x in (sub, T.get('footer_sub', '').upper()) if x)
+    if line3:
+        tr = 0.14 if len(line3) < 20 else 0.08
+        lines.append((fit(ink(line3, 'poppins-medium', 26 * K, tr, TINT),
+                          lambda k: ink(line3, 'poppins-medium', 26 * K * k, tr, TINT)), 28 * K))
+    y = stack(im, lines, W / 2, 58 * K)
+    rule(im, W / 2, y + 22 * K, 140 * K, 6 * K, 'c')
     im.save(path)
 
 
@@ -499,7 +508,7 @@ def text_overlay(e, text, kind, W, H, path):
         lead = cap * 0.42; rg = cap * 0.40; rh = 7 * K; px, py = 44 * K, 40 * K
         bw = max(sp[2] for sp in sps) + 2 * px
         bh = sum(sp[3] for sp in sps) + lead * (len(sps) - 1) + rg + rh + 2 * py
-        y0 = H * e.get('titles', {}).get('hook_y', 0.20 if full else 0.165)   # move it off the ball
+        y0 = H * e.get('titles', {}).get('hook_y', 0.20)   # inside the picture, under the header; move it off the ball
         ImageDraw.Draw(im).rounded_rectangle(((W - bw) / 2, y0, (W + bw) / 2, y0 + bh), radius=12 * K, fill=PLATE)
         y = stack(im, [(sp, 0 if i == 0 else lead) for i, sp in enumerate(sps)], W / 2, y0 + py)
         rule(im, W / 2, y + rg, 120 * K, rh, 'c')

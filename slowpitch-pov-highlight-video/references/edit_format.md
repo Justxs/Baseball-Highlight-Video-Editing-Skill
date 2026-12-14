@@ -15,10 +15,10 @@ explanations only: real edit files are plain JSON without comments.
   "clip_glob": "DJI_20261010*_{clip}_D.LRF",         // {clip} = 4-digit clip number; the 4K MP4 uses the same pattern
   "originals_dir": "D:/videos to edit",              // optional: folder of the 4K _D.MP4s when they are not next to the proxies
   "max_seconds": 60,                                 // optional length cap; Shorts default 60 (user preference; YouTube allows 180)
-  "layout": "classic",                               // Shorts: "classic" (header + footer bars, 4:5 picture) or "full" (9:16, small mark)
+  "layout": "classic",                               // Shorts: "classic" (4:5 picture, all titles in the top bar) or "full" (9:16, small mark)
   "loop": true,                                      // Shorts: no music fade-out, so the replay continues the groove (default true)
   "music": {"wav": "music_rock.wav", "start": 0.0},  // excerpt start in the track; keep it on a bar line
-  "titles": {                                        // Shorts only: header + footer
+  "titles": {                                        // Shorts only: classic header = footer (mark), title, "sub · footer_sub"
     "title": "THE FINAL", "sub": "AT THE PLATE",
     "footer": "KAUNAS SLOWPITCH", "footer_sub": "WARSAW · 10 . 10 . 2026",
     "hook": "CAN I CATCH THIS?"                      // text hook over the first 2 s ("hook_s" to change;

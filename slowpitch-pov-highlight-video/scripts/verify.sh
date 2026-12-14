@@ -3,8 +3,9 @@
 # Runs qc.py (codec, size, fps, frame count, A/V length, -14 LUFS, true peak, Short length; one QC line to
 # quote in the report) and writes _chk/<file>_sheet.jpg (frames at the given times, 8 per row) next to the
 # file. Stage the sheet and compare it with the preview's sheet at the same times. Vertical videos also get
-# _chk/<file>_safe.jpg: the same frames with YouTube's Shorts UI zones shaded red (top 15 %, bottom 22 %,
-# right 15 %): text the viewer must read does not belong there. Delete _chk/ afterwards.
+# _chk/<file>_safe.jpg: the same frames with YouTube's Shorts UI shaded red (status bar, the icons in the top
+# corners, the right-hand button column, the bottom 22 % with channel / title / sound): text the viewer must
+# read does not belong there. Delete _chk/ afterwards.
 # With REF=<the approved preview> it also scores each time with SSIM (both scaled to 360 px high):
 # >= 0.8 OK (a coarse check for gross errors); lower means a wrong offset, missing grade, wrong crop or a dropped layer: look at that frame.
 set -e
@@ -19,8 +20,9 @@ if [ $# -gt 0 ]; then
   echo "sheet: $D/_chk/${B}_sheet.jpg"
   W=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$F")
   if [ "${W%,*}" -lt "${W#*,}" ]; then
-    Z="drawbox=x=0:y=0:w=iw:h=ih*0.15:color=red@0.35:t=fill,drawbox=x=0:y=ih*0.78:w=iw:h=ih*0.22:color=red@0.35:t=fill"
-    Z="$Z,drawbox=x=iw*0.85:y=ih*0.15:w=iw*0.15:h=ih*0.63:color=red@0.35:t=fill,drawbox=x=0:y=ih*0.15:w=iw*0.05:h=ih*0.63:color=red@0.2:t=fill"
+    Z="drawbox=x=0:y=0:w=iw:h=ih*0.04:color=red@0.35:t=fill,drawbox=x=0:y=ih*0.04:w=iw*0.2:h=ih*0.07:color=red@0.35:t=fill"
+    Z="$Z,drawbox=x=iw*0.7:y=ih*0.04:w=iw*0.3:h=ih*0.07:color=red@0.35:t=fill,drawbox=x=0:y=ih*0.78:w=iw:h=ih*0.22:color=red@0.35:t=fill"
+    Z="$Z,drawbox=x=iw*0.85:y=ih*0.11:w=iw*0.15:h=ih*0.67:color=red@0.35:t=fill,drawbox=x=0:y=ih*0.11:w=iw*0.05:h=ih*0.67:color=red@0.2:t=fill"
     ffmpeg -v error -y -i "$D/_chk/${B}_%02d.png" -vf "$Z,tile=8x$(( (i+7)/8 ))" -frames:v 1 "$D/_chk/${B}_safe.jpg"
     echo "safe zones: $D/_chk/${B}_safe.jpg"
   fi

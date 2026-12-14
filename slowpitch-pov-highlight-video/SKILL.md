@@ -140,7 +140,8 @@ only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
   a whole number of bars so it **loops** on the beat (a looping Short has no fade-out). `"layout": "full"`
   fills the screen with a 9:16 window that follows `cx` per play (set it so the ball / glove stays in
   frame) and keeps only a small KAUNAS SLOWPITCH mark; the default `"classic"` is the Warsaw look with
-  header and footer bars. Make one of each for a session and let the user compare in YouTube Studio
+  the blurred bars: since 2026-12-14 all its text (mark, title, sub · footer_sub) is in the top bar and the
+  bottom bar is left empty, because YouTube's channel name and title cover it on a phone. Make one of each for a session and let the user compare in YouTube Studio
   ("viewed vs. swiped away") before switching for good.
 - **Stabilise only what shakes**: `"stabilise": true` on a play whose picture jitters (running to a ball,
   a jog to first with RockSteady off, the camera knocked). It smooths the camera path (~0.5 s), zooms just

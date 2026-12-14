@@ -8,7 +8,7 @@ Needs colorstats.json (grade.py stats) next to the edit file.
 """
 import json, os, re, subprocess, sys, tempfile
 from common import (load, validate, proxy, clip_name, FPS, short_overlay, text_overlay, pieces, out_len, HOOK_S, LABEL_S,
-                    loudnorm, stab_opts, stab_transform, scale_trf, STAB_DETECT_W)
+                    loudnorm, stab_opts, stab_transform, scale_trf, STAB_DETECT_W, CLASSIC_TOP)
 from grade import chain
 
 
@@ -33,12 +33,13 @@ def music(e, out, codec):
 
 def short_filter(g, W, H, src='[0:v]', pre='fps=30000/1001,', layout='classic', cx=0.5):
     """Vertical Short layout (filter_complex; [1:v] = the title overlay PNG) -> [o].
-    classic: blurred, dimmed full-height background + the 4:5 centre of the frame, 1350/1920 of the height.
+    classic: blurred, dimmed full-height background + the 4:5 centre of the frame, 1350/1920 of the height, its
+             top at CLASSIC_TOP (the titles sit above it, the bar below stays clear for YouTube's own text).
     full:    a 9:16 window of the frame at full height, centred at cx (fraction of the width), no bars."""
     if layout == 'full':
         return (f"{src}{pre}{g},crop=ih*9/16:ih:max(0\\,min(iw-ih*9/16\\,iw*{cx:.4f}-ih*9/32)):0,"
                 f"scale={W}:{H}:flags=lanczos[v];[v][1:v]overlay=0:0[o]")
-    fgh = round(H * 1350 / 1920); top = (H - fgh) // 2
+    fgh = round(H * 1350 / 1920); top = round(H * CLASSIC_TOP)
     return (f"{src}{pre}{g},format=rgb24,split[a][b];"
             f"[a]scale=-2:{H}:flags=bicubic,crop={W}:{H},gblur=sigma={W / 36:.0f},eq=brightness=-0.12:saturation=0.8[bg];"
             f"[b]crop=ih*0.8:ih:(iw-ih*0.8)/2:0,scale={W}:{fgh}:flags=lanczos[fg];"
