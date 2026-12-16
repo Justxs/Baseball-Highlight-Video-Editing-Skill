@@ -7,7 +7,7 @@ Same timeline, beat plan, grade and cards as the approved preview (render.py pre
             29.97 fps, the clip's grade chain (grade.py), crop / zoom, labels; Shorts get the same vertical
             layout, text hook and titles as the preview (render.play_graph builds both)
   cards  -> the animated Card_NN_*.mp4 layers from `render.py assets` (landscape only)
-  music  -> <name>_Music.wav from `render.py assets` (-14 LUFS), AAC 320 kbps
+  music  -> <name>_Music.wav from `render.py assets` (-14 LUFS, stingers from sfx.py mixed in), AAC 320 kbps
   video  -> HEVC Main10 NVENC, VBR 70/100 Mbps (4K 3840x2160) or 50/80 Mbps (Shorts 1440x2560)
 Segments are encoded in parallel (--jobs) and joined with the concat demuxer (stream copy), so every cut
 lands on its frame. Plays marked "stabilise" are measured first (vidstabdetect at proxy width, a few

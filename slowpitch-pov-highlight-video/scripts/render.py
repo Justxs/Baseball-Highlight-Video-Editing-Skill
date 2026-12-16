@@ -2,7 +2,8 @@
 
   python render.py preview EDIT.json            -> out/<name>_preview.mp4 (send this for approval)
   python render.py assets  EDIT.json OUTDIR     -> Card_NN_<slug>.mp4 (3840x2160, animated, read from the 4K
-                                                   originals; landscape only) + <name>_Music.wav (-14 LUFS)
+                                                   originals; landscape only) + <name>_Music.wav (-14 LUFS,
+                                                   with the same stingers as the preview when "sfx" is on)
 
 Needs colorstats.json (grade.py stats) next to the edit file.
 """
@@ -26,9 +27,18 @@ def music(e, out, codec):
     declick only, so the replay continues the groove), two-pass -14 LUFS."""
     m = e['music']; src = os.path.join(e['_dir'], m['wav']); d = e['duration']
     fo = 0.08 if (e['format'] == 'short' and e.get('loop', True)) else 1.5   # a looping Short cuts on the bar
-    pre = f"atrim={m.get('start', 0)}:{m.get('start', 0) + d},asetpts=PTS-STARTPTS,afade=t=out:st={d - fo}:d={fo}"
-    r = loudnorm(src, out, ['-ar', '48000', *codec], af=pre)
-    print(f"music {os.path.basename(out)}: {r['I']:.1f} LUFS, true peak {r['TP']:.1f} dBTP ({r['mode']})")
+    fade = f"afade=t=out:st={d - fo}:d={fo}"
+    with tempfile.TemporaryDirectory() as td:
+        n_sfx = 0
+        if e.get('sfx'):          # transition stingers (sfx.py) laid on the excerpt before it is normalised
+            import sfx
+            mixed = os.path.join(td, 'mix.wav'); n_sfx = sfx.mix(e, src, m.get('start', 0), d, mixed)
+            r = loudnorm(mixed, out, ['-ar', '48000', *codec], af=fade)
+        else:
+            pre = f"atrim={m.get('start', 0)}:{m.get('start', 0) + d},asetpts=PTS-STARTPTS,{fade}"
+            r = loudnorm(src, out, ['-ar', '48000', *codec], af=pre)
+    print(f"music {os.path.basename(out)}: {r['I']:.1f} LUFS, true peak {r['TP']:.1f} dBTP ({r['mode']})"
+          + (f", {n_sfx} stingers" if n_sfx else ''))
 
 
 def short_filter(g, W, H, src='[0:v]', pre='fps=30000/1001,', layout='classic', cx=0.5):

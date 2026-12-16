@@ -18,6 +18,8 @@ explanations only: real edit files are plain JSON without comments.
   "layout": "classic",                               // Shorts: "classic" (4:5 picture, all titles in the top bar) or "full" (9:16, small mark)
   "loop": true,                                      // Shorts: no music fade-out, so the replay continues the groove (default true)
   "music": {"wav": "music_rock.wav", "start": 0.0},  // excerpt start in the track; keep it on a bar line
+  "sfx": true,                                       // transition stingers (sfx.py), or {"level": -3, "skip": ["riser"],
+                                                     // "designs": {"whoosh": "whoosh/fast"}}; leave out for music only
   "titles": {                                        // Shorts only: classic header = footer (mark), title, "sub · footer_sub"
     "title": "THE FINAL", "sub": "AT THE PLATE",
     "footer": "KAUNAS SLOWPITCH", "footer_sub": "WARSAW · 10 . 10 . 2026",
@@ -78,8 +80,13 @@ Rules:
 - `check.py` prints every segment with how far it runs past `end`, and lists problems (length cap, BPM
   vs the music's sidecar JSON, music too short, segment past the end of its clip, missing clips).
   `render.py` runs the same checks and refuses to render while any remain.
-- `draft_edit.py` writes a draft from `hits.py`: entries carry `_hits` and `_check: "TODO"`. Remove
-  those keys once the play is confirmed on a strip.
+- `sfx`: where the stingers go is set by the timeline (cards, the cold open, Shorts cuts), never by hand.
+  `check.py` lists the cues; `level` is dB (-20..10), roles are hit, hit_soft, whoosh, riser. The takes live
+  in `sfx/<name>/` next to the edit file: keep that folder until the final is rendered (`render.py assets`
+  mixes the same takes into `<name>_Music.wav`).
+- `draft_edit.py` writes a draft from `hits.py`: entries carry `_hits` and `_check: "TODO"`. From `listen.py` output plays
+  also carry `_heard` (bat / glove / cheer / voice / noise per hit) and `_cheer`. Remove those keys once the
+  play is confirmed on a strip.
 - Cards are for landscape videos only (intro, section titles, outro). Shorts open straight on a play.
   Card keys: `title` (big white Anton), `sub` (optional pale-green Anton line), `line3` (small spaced
   Poppins line), `bg_clip` + `bg_time` (footage start, or the photo's frame with `"still": true`),

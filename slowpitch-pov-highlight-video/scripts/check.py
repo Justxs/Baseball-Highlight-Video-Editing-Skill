@@ -11,7 +11,7 @@ vidstab when a play is stabilised).
 Prints each video's plan (segments, beats, length, slow motion / speed-up / zoom / label) so the timing can
 be read before a render, then WARN lines: engagement advice that does not block the render (no cold open,
 back-to-back cards, short closing card, few slow-motion moments, no Shorts hook, a Short that does not
-loop on a bar line, plays without an outcome).
+loop on a bar line, plays without an outcome). With "sfx" on, the stinger cues (sfx.py) are listed too.
 """
 import sys
 from common import load, validate, warnings, speed_ranges, stab_opts
@@ -31,6 +31,10 @@ for f in sys.argv[1:]:
                              f" \"{it['label']}\"" if it.get('label') else '',
                              ' STAB' if stab_opts(it) else ''])
             print(f"  {i:2d} {it['clip']}  {it['start']:7.2f}-{it['end']:7.2f}  {it['beats']:3d} beats  @{it['t']:6.2f}s  (+{run:.2f}s after end){extra}")
+    if e.get('sfx'):
+        from sfx import cues
+        cs = cues(e); skip = e['sfx'].get('skip', []) if isinstance(e['sfx'], dict) else []
+        print('  sfx: ' + (', '.join(f'{r}@{t:.2f}s' for t, r in cs if r not in skip) or 'no cues'))
     errs = validate(e)
     for x in errs:
         print('  ERROR', x)
