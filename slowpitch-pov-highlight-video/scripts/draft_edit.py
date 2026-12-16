@@ -8,6 +8,10 @@ Every loud transient (bat crack, ball in glove) becomes a candidate. Transients 
 belong to one play (contact -> catch -> throw), so the play runs from the first one - PRE to the last
 one + POST. Each play carries "_hits" (the transients) and "_check": "TODO". strips.sh (stderr) holds
 one `sheets.py strip` command per play, a second wider than the play on both sides.
+hits.json may first go through listen.py (earshot's listening models): each play then also carries "_heard"
+(what its hits sound like: bat / glove / cheer / voice / noise, with earshot's z) and "_cheer" when the team
+cheered after it, and strips.sh gets a comment line with the same before each strip. Hints only: look at
+every strip all the same.
 Each play gets "outcome": "TODO": set it (hit / catch / throw / out / run) once the strip shows the play
 WORKED, or move the play to the edit's "rejected" list with the reason (check.py refuses failed outcomes).
 
@@ -29,26 +33,41 @@ if a.pre is None:
     a.pre = 0.6 if a.format == 'short' else 1.5
 SHEETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sheets.py')
 
+
+
+def heard_of(g):
+    """'12.4 bat z3.1, 14.0 glove z2.6' from listen.py's tags (empty without them)"""
+    return ', '.join(f"{h['t']:g} {h['sound']}" + (f" z{h['z'][h['sound']]:g}" if 'z' in h else '') for h in g if 'sound' in h)
+
+
 hits = json.load(open(a.hits)); timeline = []; strips = []; date = None
 for fname in sorted(hits):
     m = re.match(r'DJI_(\d{8})\d{6}_(\d{4})_D\.LRF$', fname, re.I)
     if not m:
         print(f'# skipped {fname}: not a DJI_<datetime>_<NNNN>_D.LRF name', file=sys.stderr); continue
     date = date or m.group(1); clip = m.group(2)
-    ts = [h['t'] for h in hits[fname] if h['db_over'] >= a.db]
+    hs = [h for h in hits[fname] if h['db_over'] >= a.db or h.get('from') == 'cheer']
     groups = []
-    for t in ts:
-        if groups and t - groups[-1][-1] <= a.merge:
-            groups[-1].append(t)
+    for h in hs:
+        if groups and h['t'] - groups[-1][-1]['t'] <= a.merge:
+            groups[-1].append(h)
         else:
-            groups.append([t])
+            groups.append([h])
     for g in groups:
-        s = max(0.0, round(g[0] - a.pre, 2)); e = round(g[-1] + a.post, 2)
-        timeline.append({'clip': clip, 'start': s, 'end': e, 'outcome': 'TODO', '_hits': g, '_check': 'TODO'})
-        strips.append(f'python3 {SHEETS} strip strip_{clip}_{s:.0f}.jpg {a.footage}/{fname}:{max(0, s - 1):.2f}:{e + 1:.2f} --step 0.25')
+        s = max(0.0, round(g[0]['t'] - a.pre, 2)); e = round(g[-1]['t'] + a.post, 2)
+        play = {'clip': clip, 'start': s, 'end': e, 'outcome': 'TODO', '_hits': [h['t'] for h in g], '_check': 'TODO'}
+        heard = heard_of(g)
+        if heard:                                    # listen.py's tags: hints for the review, never a reason to cut
+            play['_heard'] = heard
+        cheer = max((h.get('cheer', 0) for h in g), default=0)
+        if cheer:
+            play['_cheer'] = cheer                   # the team cheered: a candidate for slowmo / label / teaser
+        timeline.append(play)
+        strips.append((f'# {clip} @{s:.1f}: {heard}' + (f', CHEER z{cheer:g}' if cheer else '') + '\n' if heard else '') +
+                      f'python3 {SHEETS} strip strip_{clip}_{s:.0f}.jpg {a.footage}/{fname}:{max(0, s - 1):.2f}:{e + 1:.2f} --step 0.25')
 
 edit = {'name': a.name, 'rejected': [], 'title': a.name.replace('_', ' '), 'format': a.format, 'light': a.light, 'bpm': a.bpm,
-        'footage_dir': a.footage, 'clip_glob': f'DJI_{date or "*"}*_{{clip}}_D.LRF', 'music': {'wav': a.music, 'start': 0.0},
+        'sfx': True, 'footage_dir': a.footage, 'clip_glob': f'DJI_{date or "*"}*_{{clip}}_D.LRF', 'music': {'wav': a.music, 'start': 0.0},
         'timeline': timeline}
 if a.format == 'short':
     edit['titles'] = {'title': 'TITLE', 'sub': 'SUBTITLE', 'footer': 'KAUNAS SLOWPITCH', 'footer_sub': 'PLACE · DD . MM . YYYY',

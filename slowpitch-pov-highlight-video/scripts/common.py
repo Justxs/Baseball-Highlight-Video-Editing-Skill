@@ -128,6 +128,7 @@ def validate(e):
         if start + e['duration'] > duration(wav) + 0.01:
             errs.append(f"music too short: needs {start + e['duration']:.1f} s from {os.path.basename(wav)}, "
                         f"has {duration(wav):.1f} s (re-run music.py with more --seconds)")
+    errs += sfx_errors(e)
     for i, it in enumerate(e['timeline']):
         where = f"timeline[{i}]"
         if 'card' in it:
@@ -152,6 +153,29 @@ def validate(e):
         if not 0 <= it.get('crop', 0) < 0.5:
             errs.append(f"{where}: crop must be in [0, 0.5)")
         errs += play_errors(e, it, where)
+    return errs
+
+
+def sfx_errors(e):
+    """The "sfx" key (transition stingers, sfx.py): true or {"level", "designs", "skip"}, and earshot installed."""
+    s = e.get('sfx')
+    if not s:
+        return []
+    import importlib.util
+    roles = ('hit', 'hit_soft', 'whoosh', 'riser'); errs = []
+    if importlib.util.find_spec('earshot') is None:
+        errs.append('"sfx" needs earshot: pip install "earshot @ git+https://github.com/Leonxlnx/earshot@v1.0.0" (preflight.sh does it)')
+    if s is not True:
+        if not isinstance(s, dict):
+            return errs + ['"sfx" must be true or {"level": dB, "designs": {role: id}, "skip": [roles]}']
+        bad = [k for k in s if k not in ('level', 'designs', 'skip')]
+        if bad:
+            errs.append(f'sfx: unknown key(s) {", ".join(bad)} (level, designs, skip)')
+        if not isinstance(s.get('level', 0), (int, float)) or not -20 <= s.get('level', 0) <= 10:
+            errs.append('sfx.level is dB from -20 to 10')
+        bad = [r for r in list(s.get('designs', {})) + list(s.get('skip', [])) if r not in roles]
+        if bad:
+            errs.append(f'sfx: unknown role(s) {", ".join(map(str, bad))} ({", ".join(roles)})')
     return errs
 
 

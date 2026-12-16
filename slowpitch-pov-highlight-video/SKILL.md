@@ -32,7 +32,8 @@ motion rules for every on-screen graphic: follow it when adding or changing one)
    on a 0.25 s strip for every play.
    **Order:** keep plays in shooting order (clip number, then time). A warm-up throw placed after the
    batting was noticed at once.
-2. **No game sound.** Original, royalty-free music only (`music.py`). Cuts land on the beat. -14 LUFS with
+2. **No game sound.** Original, royalty-free music only (`music.py`), plus short transition stingers made
+   fresh per video (`sfx.py`, see Engagement): never the camera's own audio. Cuts land on the beat. -14 LUFS with
    the true peak under -1 dBTP (YouTube's level; `qc.py` checks every rendered file).
 3. **Colour-corrected and high quality.** Final from the 4K originals, HEVC Main10.
 4. **Preview first.** Send a preview for approval; the final starts only after a yes.
@@ -150,6 +151,16 @@ only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
   on the preview (it is stabilised there too).
 - **Dead stretches**: before every preview, `sheets.py plays EDIT.json plays.jpg` and look at each row;
   trim or `fast` anything that is only grass, dirt or sky (a fly ball in the sky is action, keep it).
+- **Transition stingers** (added 2026-12-16): `"sfx": true` in every edit file (`draft_edit.py` writes it).
+  `sfx.py` makes a riser + hit into each title card after a play, a whoosh on each card dissolve and on the
+  cold open's cuts, a soft hit under the closing title; in Shorts a hit on the first frame and a whoosh on
+  every cut. Ordinary play-to-play cuts stay music only. The sounds come from earshot (a catalogue of film
+  and motion sounds rendered by code, MIT, no model, no network): a new design per role and a new take per
+  cue for every video, so no two videos share the same stock sounds; the takes are kept in `sfx/<name>/`
+  so preview and final match, and `sfx.py EDIT.json --fresh` re-rolls them. They sit under the music
+  and follow its level (quieter in an intro). `"sfx": {"level": -3}` makes them quieter,
+  `{"skip": ["whoosh"]}` drops a role, `{"designs": {"hit": "slam/title"}}` pins one (`earshot sounds
+  --search whoosh` lists designs). If the user finds them too much, set `level` or remove the key.
 - **Packaging**: `youtube.titles` = 3 title options that lead with the moment and keep place / year /
   Kaunas Slowpitch for search ("POV: 3 Games in One Day | Sigulda Slowpitch Tournament 2026");
   `youtube.thumbs` = 3 close-up thumbnails with 2-3 words for YouTube's Test & Compare; the description's
@@ -167,7 +178,8 @@ copied), anything else stops with FAIL rows. Report from its `QC PASS` line, nev
 send a file whose check failed without saying which row.
 
 ### 0. Preflight
-`bash $S/preflight.sh` → checks ffmpeg, installs missing Python modules (numpy, scipy, Pillow), fetches
+`bash $S/preflight.sh` → checks ffmpeg, installs missing Python modules (numpy, scipy, Pillow, earshot for the
+stingers; not its 1.1 GB listening models), fetches
 Anton / Poppins Regular + Medium into `assets/fonts/` if absent, ends with `PREFLIGHT OK`.
 
 ### 1. Find the session, make proxies
@@ -180,6 +192,7 @@ the ask is ambiguous. No `.LRF` files →
 ```bash
 F=C:/Videos/<Project>/_proxies
 python $S/hits.py $F/DJI_<date>*.LRF > hits.json                            # bat/glove candidates from audio
+python $S/listen.py hits.json $F/DJI_<date>*.LRF > heard.json               # optional: what each one sounds like + cheers
 python $S/draft_edit.py hits.json --name Kaunas_Slowpitch_<Event> --format landscape|short \
         --footage $F > edit1.json 2> strips.sh                               # draft plays + one strip command each
 bash strips.sh                                                               # filmstrips per candidate play
@@ -189,6 +202,16 @@ python $S/sheets.py strip c.jpg "<4K dir>/<clip>.MP4":31.4:33 --step 0.1 --zoom 
 python $S/sheets.py plays edit1.json plays.jpg                             # every play over time: dead stretches
 python $S/check.py edit1.json                                              # plan + problems (must say OK) + WARN advice
 ```
+**Listening (optional, `listen.py`):** earshot's listening models tag every candidate as bat / glove / cheer /
+voice / noise and find cheers, including cheers after plays the click detector missed. Pass `heard.json`
+instead of `hits.json` to `draft_edit.py`: plays get `_heard` and `_cheer`, strips.sh a comment line per
+strip. Read voice / noise candidates quickly, look hardest at `_cheer` plays (candidates for teaser,
+slowmo, label, the Short's first play). It needs `pip install "earshot[listen] @ git+https://github.com/Leonxlnx/earshot@v1.0.0"`
+(CPU torch first) and a one-time **1.1 GB model download** (2.2 GB on disk): ask the user before the first
+`earshot doctor --fetch`. It runs on the CPU, ~30 s to load plus a few seconds per clip. The tags are hints:
+never leave a play out because of them without looking (preference 1); the 4K check still decides catches.
+In the cloud shell the model host may be blocked: then skip it and use `hits.json` as before.
+
 Read every strip. The draft is only candidates: for each real play pin pitch/contact/catch/throw, set
 `start` ≈ 1–1.5 s before the first key action (Shorts: 0.3-0.6 s) and `end` per preference 1 (fungo:
 `swing−1.5 … swing+3.75`), set `outcome`, delete non-plays, plays where someone blocks the view and clips
@@ -237,7 +260,7 @@ promised safe on YouTube: say so if the video also goes to TikTok. Log the track
 ```bash
 python $S/check.py edit1.json [edit2.json ...]           # render.py refuses to run while problems remain
 python $S/grade.py stats edit1.json [edit2.json ...]      # colorstats.json (play clips + card backgrounds)
-python $S/render.py preview edit1.json                    # out/<name>_preview.mp4 (animated cards included) + QC
+python $S/render.py preview edit1.json                    # out/<name>_preview.mp4 (animated cards, stingers) + QC
 bash $S/verify.sh out/<name>_preview.mp4 <frames> 1 3 5 ...   # QC, frame sheet (+ Shorts safe-zone sheet)
 python $S/youtube.py edit1.json [...]                     # out/<name>_youtube.md + _thumb.jpg / _thumb2 / _thumb3 (from 4K)
 python $S/sheets.py rejects edit1.json out/<name>_left_out.jpg   # plays left out, with the reason
@@ -298,6 +321,8 @@ only what was confirmed. SD card: Explorer → `D:\DCIM\DJI_001` → "…" → S
 files) → Delete → check that the "permanently delete N items" count matches → Yes.
 
 ## Pitfalls already hit
+- Stingers louder than the music in a quiet intro: their level follows the music around each cue now; if
+  one still sticks out, `"sfx": {"level": -3}` (or skip that role) and re-render the preview.
 - Catch-and-throw plays ended at the release: "cut too early". End ~1.7 s after it (preference 1).
 - Plays out of shooting order (a warm-up throw after the batting): sort by clip and time.
 - Stock card style (title + small green line on a heavily blurred still) was rejected: use `cards.py`.

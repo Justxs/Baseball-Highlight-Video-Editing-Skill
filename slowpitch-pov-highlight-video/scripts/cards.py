@@ -135,6 +135,12 @@ def look(img, blur, dark, vig):
     return Image.fromarray(a.clip(0, 255).astype(np.uint8))
 
 
+def text_start(tl, idx):
+    """seconds into card tl[idx] at which its first text line starts to rise (sfx.py puts the hit there)"""
+    outro = not (idx + 1 < len(tl) and 'clip' in tl[idx + 1])
+    return 0.6 if outro else (0.5 if idx == 0 else 0.25)
+
+
 def render_card(e, idx, W, H, out, final=False):
     tl = e['timeline']; it = tl[idx]; n = it['frames']; c = it['card']
     nxt = tl[idx + 1] if idx + 1 < len(tl) and 'clip' in tl[idx + 1] else None
@@ -152,7 +158,7 @@ def render_card(e, idx, W, H, out, final=False):
     vig = 0.35 * np.clip((((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2, 0, 1) ** 1.2
     items = layout(c, W, H)
     T = (n - 1) / FPS
-    t0 = 0.6 if outro else (0.5 if first else 0.25)             # first text line starts
+    t0 = text_start(tl, idx)                                    # first text line starts
     starts = [t0, t0 + 0.2, t0 + 0.37, t0 + 0.55]
     enc = ['-c:v', 'libx264', '-preset', 'medium' if final else 'veryfast', '-crf', '12' if final else '20',
            '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709']
