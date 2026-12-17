@@ -53,6 +53,9 @@ explanations only: real edit files are plain JSON without comments.
                "Diving Catch in the Final | Kaunas Slowpitch POV", "Warsaw Slowpitch Tournament 2026 | Kaunas Slowpitch POV"],
     "description": "One line that sells the moment.",  // no music line
     "tags": ["slowpitch", "softball", "Kaunas Slowpitch"],
+    "playlist": "Season 2026",                       // optional: playlist name or id for upload.py
+    "category": "17", "language": "en",              // optional: YouTube category (17 = Sports) and language
+    "altered_content": false,                        // optional: YouTube's altered / synthetic content disclosure
     "thumbs": [{"clip": "0014", "time": 18.2, "title": "DIVING CATCH", "sub": "WARSAW 2026",
                 "x": 0.4, "exact": false}, {...}, {...}]   // up to 3 CLOSE-UPS from the 4K original, sharpest frame within +-0.6 s;
   }                                                         // x = Short crop centre ("thumb": {...} for a single one);

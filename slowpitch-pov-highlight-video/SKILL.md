@@ -1,6 +1,6 @@
 ---
 name: slowpitch-pov-highlight-video
-description: Turn the user's DJI action-cam slowpitch softball footage (Kaunas Slowpitch; SD card or a footage folder such as D:\videos to edit) into colour-corrected, music-synced YouTube videos, aftermovies or vertical Shorts, rendered in 4K with ffmpeg on the GPU. Use for "make a highlight video / Shorts / aftermovie from my softball (game, training, tournament) footage", re-rendering or fixing an earlier one, YouTube title/description/thumbnail for one, and cleaning up its files.
+description: Turn the user's DJI action-cam slowpitch softball footage (Kaunas Slowpitch; SD card or a footage folder such as D:\videos to edit) into colour-corrected, music-synced YouTube videos, aftermovies or vertical Shorts, rendered in 4K with ffmpeg on the GPU. Use for "make a highlight video / Shorts / aftermovie from my softball (game, training, tournament) footage", re-rendering or fixing an earlier one, YouTube title/description/thumbnail for one, uploading or scheduling it on YouTube with all its details (YouTube Data API), and cleaning up its files.
 ---
 
 # Slowpitch POV highlight video: raw footage → final 4K video
@@ -169,7 +169,7 @@ only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
 ## Pipeline
 
 Track it with a checklist: preflight → proxies → plays → music → preview → approval → assets → GPU final →
-verify → deliver. `S=scripts` below; run from `_work\`.
+verify → deliver → upload (when asked). `S=scripts` below; run from `_work\`.
 
 **A render is done only when its output check passes.** `render.py preview` and `final.py` end by running
 `qc.py` on the file they wrote (codec, size, 29.97 fps, frame count, audio as long as the video, -14 LUFS
@@ -307,10 +307,63 @@ attach `<name>_youtube.md` (title options, description with chapters, tags, the 
 Related video for Shorts, end screen, playlist, Test & Compare) and the thumbnails. Add the
 `references/history.md` line (date, event, format, style, BPM, seed) to the skill repo
 (https://github.com/Justxs/Baseball-Highlight-Video-Editing-Skill, on a branch) or give it to the user.
-Re-rendering needs the originals, `_proxies\` and `_work\`. Offer cleanup.
+Re-rendering needs the originals, `_proxies\` and `_work\`. Offer the upload (step 7b) and cleanup.
+
+### 7b. Upload to YouTube (when the user asks)
+`upload.py` uploads the finals with the YouTube Data API v3 and fills in everything the user used to type
+into Studio: title, description with chapters, tags, category Sports, recording date, "not made for kids",
+altered content "no", privacy or a scheduled publish time, the thumbnail and the playlist. The metadata is
+`out/<name>_youtube.json`, written by `youtube.py` with the `.md` (same content). Runs on the PC (Git Bash),
+where the finals are; `export PYTHONUTF8=1` as always.
+```bash
+python $S/upload.py long.json short1.json short2.json --dry-run --publish-at "2026-12-18 18:00" \
+        --playlist "<season playlist>" --shorts-playlist "<Shorts playlist>"     # the plan: no sign-in, no network
+python $S/upload.py long.json short1.json short2.json --publish-at "2026-12-18 18:00" \
+        --playlist "<season playlist>" --shorts-playlist "<Shorts playlist>"     # after the user's yes
+```
+- **Publishing is outward-facing: show the dry-run plan first** (file, title, schedule in Vilnius time,
+  playlist, thumbnail) and run the real upload only after the user's yes. The user picking a title option or
+  changing a word is applied in `_youtube.json` (`"title"`) or with `--title N`, then dry-run again.
+- **Schedule** (the user's routine): long video first, then one Short a day, 18:00 Europe/Vilnius:
+  `--publish-at "<day> 18:00" --every 1`, files listed in that order. Without a schedule the default is
+  `private` (publish in Studio); `--privacy unlisted|public` only when the user says so. A time in the past is
+  refused (YouTube would publish at once).
+- It checks each file with `qc.py` first (a FAIL stops that video), waits until YouTube has processed a
+  Short before setting its thumbnail (otherwise YouTube may keep its own frame), and records every upload in
+  `out/<name>_upload.json` (id, link, Studio link, schedule): a second run skips it, `--update` re-sends the
+  title, description, tags and thumbnail without uploading again (the privacy / schedule only with
+  `--privacy` / `--publish-at`), `--force` uploads again. Report from its summary (`UPLOAD DONE` / the links).
+- **Not possible through the API**, listed under "in Studio" in the summary: Test & Compare (only the first
+  thumbnail is set: upload `_thumb2` / `_thumb3` in Studio), a Short's Related video, end screens. Remind
+  the user of these with the links.
+- Quota: uploads have their own bucket (100 a day); thumbnail, playlist and update cost 50 of the 10,000
+  daily units, so a whole session is far below it.
+- Playlists are found by name (case-insensitive) or id; a missing one stops the run unless the user asked
+  for a new one (`--create-playlist`, public by default, `--playlist-privacy`).
+
+**One-time setup (the user does steps 1-4 in a browser; ~10 minutes):**
+1. https://console.cloud.google.com → new project (e.g. "Kaunas Slowpitch uploads") → APIs & Services →
+   Library → **YouTube Data API v3** → Enable.
+2. Google Auth Platform (OAuth consent screen): External, app name, the user's email; Audience → add the
+   user's Google account as a **test user**. If "Publish app" is available, publish it: a Testing app's sign-in
+   expires after 7 days (then `upload.py` says so and `login` is run again, a one-minute browser step).
+3. Clients → Create client → **Desktop app** → download the JSON.
+4. Custom thumbnails need a phone-verified channel (https://www.youtube.com/verify).
+5. `pip install google-api-python-client google-auth-oauthlib tzdata` (~10 MB), then
+   `python $S/upload.py login --client-secret "<downloaded>.json"`: a browser opens, the user signs in, picks
+   the channel (Kaunas Slowpitch may be a brand account: pick the right one) and accepts the "Google hasn't
+   verified this app" screen (Advanced → continue; it is their own app). It prints `LOGIN OK channel "…"`.
+   The client JSON and the token are kept in `%APPDATA%\slowpitch-youtube\`, never in the skill, the repo or
+   `C:\Videos`. Never ask for or handle the user's Google password: the sign-in happens in their browser.
+6. **API audit.** YouTube locks every video uploaded from an API project that has not passed its compliance
+   audit to **private** (since 2020; still the rule in Dec 2026). So the first upload is a private test:
+   `upload.py` compares what YouTube kept with what it asked for and warns when the schedule or privacy was
+   dropped. Then the user submits the audit form (https://support.google.com/youtube/contact/yt_api_form;
+   use case: uploading their own club's videos to their own channel with a personal script). Until it is
+   approved, upload private and publish in Studio, or upload in Studio as before.
 
 ### 8. Cleanup (only when asked)
-The user's routine once everything is uploaded ("everything is uploaded, clean it up"): the finals go to
+The user's routine once everything is uploaded ("everything is uploaded, clean it up"; `out/*_upload.json` lists what `upload.py` uploaded): the finals go to
 `D:\Uploaded videos\{Long Form videos,Shorts}` and `C:\Videos` ends up empty (Aug 19 and Aug 26). Writing to
 D: is blocked by the auto-mode safety check: delete what is on C: except the finals, then ask whether to
 move the finals to D: (the user may approve the prompt, or move them) or delete them. Raw footage in

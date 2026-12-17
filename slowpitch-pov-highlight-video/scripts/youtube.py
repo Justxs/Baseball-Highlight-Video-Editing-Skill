@@ -2,12 +2,17 @@
 
   python3 youtube.py EDIT.json [EDIT2.json ...]
       -> out/<name>_youtube.md + out/<name>_thumb.jpg (+ _thumb2.jpg, _thumb3.jpg with "thumbs")
+         + out/<name>_youtube.json (the same metadata for upload.py: title, description, tags, thumbnails)
 
 Optional "youtube" block in the edit file (everything has a default):
   "youtube": {"titles": ["POV: 3 Games in One Day | Sigulda Slowpitch Tournament 2026", "...", "..."],
               "description": "one line that sells the moment", "tags": ["..."],
               "thumbs": [{"clip": "0014", "time": 18.2, "title": "DIVING CATCH", "sub": "SIGULDA 2026",
                           "x": 0.4, "exact": false}, {...}, {...}]}
+Also "category" (YouTube category id, default "17" = Sports), "language" (default "en"), "playlist" (name or
+id for upload.py) and "altered_content" (YouTube's altered / synthetic content disclosure, default false: real
+footage, music written by code). To upload with another title option, set "title" in _youtube.json or pass
+upload.py --title N.
 "titles": 3 options, the first is the default (lead with the moment, keep place / year / Kaunas Slowpitch
 for search; "title" = one fixed title). "thumbs": up to 3 close-up options for YouTube's Test & Compare
 ("thumb" = one). Thumbnail words: 2-3, the script warns above that. No music line in the description
@@ -28,7 +33,7 @@ bat on the plate, ball in the glove, a face), never a wide field: pick the frame
 sharpness (variance of the Laplacian at 640x360) is printed; under SHARP_MIN it warns (a 720p proxy
 frame always scores low: judge on the 4K original). Look at the result.
 """
-import glob, json, os, subprocess, sys
+import glob, json, os, re, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw
 from common import load, proxy, clip_name, ink, put, rule, scrim, band, stack, _wrap, TINT
@@ -151,6 +156,15 @@ def calm_side(im):
     return 'left' if edge[:, :110].mean() <= edge[:, -110:].mean() else 'right'
 
 
+def recording_date(e):
+    """YYYY-MM-DD the footage was shot, from the clip pattern (DJI_20261010*_...) or the name; None if unknown."""
+    for s in (e.get('clip_glob', ''), e.get('name', '')):
+        m = re.search(r'(20\d\d)(\d\d)(\d\d)', s) or re.search(r'(20\d\d)-(\d\d)-(\d\d)', s)
+        if m:
+            return '-'.join(m.groups())
+    return None
+
+
 def main(path):
     e = load(path); y = e.get('youtube', {}); short = e['format'] == 'short'
     od = os.path.join(e['_dir'], 'out'); os.makedirs(od, exist_ok=True)
@@ -181,14 +195,22 @@ def main(path):
     if len(thumbs) > 1:
         todo.append(f'Test & Compare: upload all {len(thumbs)} thumbnails')
     md = os.path.join(od, f"{e['name']}_youtube.md")
-    with open(md, 'w') as f:
+    with open(md, 'w', encoding='utf-8') as f:
         f.write(f'# {title}\n\n')
         if len(opts) > 1:
             f.write('## Title options\n\n' + '\n'.join(f'{i + 1}. {t}' for i, t in enumerate(opts)) + '\n\n')
         f.write('## Description\n\n' + '\n'.join(lines) + f"\n\n## Tags\n\n{', '.join(tags)}\n\n"
                 '## Thumbnail' + ('s' if len(thumbs) > 1 else '') + '\n\n' + '\n'.join(os.path.basename(p) for p in thumbs)
                 + '\n\n## When uploading\n\n' + '\n'.join(f'- {x}' for x in todo) + '\n')
-    print(md, *thumbs, ('chapters: ' + str(len(ch))) if ch else f'no chapters ({why})')
+    meta = {'title': title, 'title_options': opts, 'description': '\n'.join(lines).strip(), 'tags': tags,
+            'thumbnails': [os.path.basename(p) for p in thumbs], 'format': e['format'],
+            'category': str(y.get('category', '17')), 'language': y.get('language', 'en'),
+            'recording_date': recording_date(e), 'playlist': y.get('playlist'),
+            'altered_content': bool(y.get('altered_content', False)), 'studio_todo': todo}
+    js = os.path.join(od, f"{e['name']}_youtube.json")
+    with open(js, 'w', encoding='utf-8') as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+    print(md, js, *thumbs, ('chapters: ' + str(len(ch))) if ch else f'no chapters ({why})')
 
 
 if __name__ == '__main__':
