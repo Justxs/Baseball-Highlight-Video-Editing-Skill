@@ -4,13 +4,14 @@ on every file they write; run it by hand on anything else.
   python qc.py VIDEO.mp4 [VIDEO2.mp4 ...] [--edit EDIT.json] [--frames N] [--kind final|preview] [--fix]
 
 One row per check, PASS / WARN / FAIL, then one summary line to quote in the report, e.g.
-  QC PASS  Kaunas_..._4K.mp4: 2:24.14, 3840x2160, 29.97 fps, HEVC Main 10, 82 Mbps, AAC 48 kHz stereo, -14.0 LUFS, -1.6 dBTP
+  QC PASS  Kaunas_..._4K.mp4: 2:24.14, 3840x2160, 59.94 fps, HEVC Main 10, 96 Mbps, AAC 48 kHz stereo, -14.0 LUFS, -1.6 dBTP
 Exit code 1 when any row FAILs.
 
 Rows (the expected values come from the edit file when given, else from the file name and shape):
   video      final: HEVC Main 10, tagged hvc1 (QuickTime / YouTube); preview: H.264
   size       final 3840x2160 (Shorts 1440x2560); preview 1280x720 (Shorts 1080x1920)
-  fps        30000/1001 (the timeline rate; the cuts sit on its frames)
+  fps        preview 30000/1001; final the edit's "fps" (60 = 60000/1001 by default). Without --edit a final may be
+             either, with a WARN at 30: the user wants 60 fps finals
   frames     = the edit's total_frames (or --frames): a dropped or doubled frame moves every later cut
   length     video and audio within 0.1 s of each other (a short audio track ends the video in silence)
   audio      AAC, 48 kHz, stereo
@@ -23,7 +24,7 @@ Rows (the expected values come from the edit file when given, else from the file
 stream-copied, then the file is checked again. Nothing else is changed automatically.
 """
 import argparse, json, os, subprocess, sys
-from common import LUFS, TP, TP_MAX, LUFS_TOL, SHORT_MAX_S, measure_loudness, loudnorm
+from common import RATES, LUFS, TP, TP_MAX, LUFS_TOL, SHORT_MAX_S, measure_loudness, loudnorm
 
 YT_SHORT_MAX = 180.0
 
@@ -58,10 +59,15 @@ def mmss(s):
     return f"{int(s // 60)}:{s % 60:05.2f}"
 
 
+def kind_of(path):
+    name = os.path.basename(path)
+    return 'preview' if '_preview' in name or '_540p' in name else 'final'
+
+
 def check(path, e=None, kind=None, frames=None, fix=False, quiet=False):
     """Check one file; print the rows and the summary line. Returns True when nothing FAILs."""
     name = os.path.basename(path)
-    kind = kind or ('preview' if '_preview' in name or '_540p' in name else 'final')
+    kind = kind or kind_of(name)
     j = probe(path); v = next((s for s in j['streams'] if s['codec_type'] == 'video'), None)
     au = next((s for s in j['streams'] if s['codec_type'] == 'audio'), None)
     rows = []
@@ -90,7 +96,13 @@ def check(path, e=None, kind=None, frames=None, fix=False, quiet=False):
         row('size', 'PASS' if wh[0] * want[1] == wh[1] * want[0] else 'FAIL', f'{wh[0]}x{wh[1]}', 'same aspect, phone copy')
     else:
         row('size', wh == want, f'{wh[0]}x{wh[1]}', f'{want[0]}x{want[1]}')
-    row('fps', v['r_frame_rate'] == '30000/1001', v['r_frame_rate'], '30000/1001')
+    rate = v['r_frame_rate']
+    if kind == 'preview':
+        row('fps', rate == RATES[30], rate, RATES[30])
+    elif e:
+        row('fps', rate == e['_rate'], rate, e['_rate'])
+    else:
+        row('fps', 'PASS' if rate == RATES[60] else 'WARN' if rate == RATES[30] else 'FAIL', rate, RATES[60])
     n = int(v.get('nb_frames') or 0)
     if frames and not small:
         row('frames', n == frames, str(n), str(frames))
@@ -129,7 +141,7 @@ def check(path, e=None, kind=None, frames=None, fix=False, quiet=False):
         row('Short length', vdur <= min(cap, YT_SHORT_MAX) + 0.05, mmss(vdur), f'<= {min(cap, YT_SHORT_MAX):.0f} s')
     row('faststart', 'PASS' if moov_first(path) else 'WARN', 'moov first' if moov_first(path) else 'moov at the end',
         'moov before mdat')
-    fps = '29.97' if v['r_frame_rate'] == '30000/1001' else v['r_frame_rate']
+    fps = {RATES[30]: '29.97', RATES[60]: '59.94'}.get(rate, rate)
     summ = (f"{mmss(vdur)}, {wh[0]}x{wh[1]}, {fps} fps, {v['codec_name'].upper().replace('H264', 'H.264')}"
             f"{' ' + v['profile'] if kind == 'final' and v.get('profile') else ''}, {vbr:.{0 if vbr >= 10 else 1}f} Mbps"
             + (f", AAC {int(au['sample_rate']) // 1000} kHz {'stereo' if au.get('channels') == 2 else str(au.get('channels')) + ' ch'}"
@@ -153,9 +165,9 @@ if __name__ == '__main__':
     ap.add_argument('--kind', choices=['final', 'preview'], help='default: preview when the name has _preview')
     ap.add_argument('--fix', action='store_true', help='re-normalise the audio in place when loudness / true peak is off')
     a = ap.parse_args()
-    e = None
-    if a.edit:
-        from common import load
-        e = load(a.edit)
-    ok = all([check(f, e, a.kind, a.frames, a.fix) for f in a.files])
+    from common import load
+    ok = True
+    for f in a.files:
+        kind = a.kind or kind_of(f)
+        ok &= check(f, load(a.edit, final=kind == 'final') if a.edit else None, kind, a.frames, a.fix)
     sys.exit(0 if ok else 1)

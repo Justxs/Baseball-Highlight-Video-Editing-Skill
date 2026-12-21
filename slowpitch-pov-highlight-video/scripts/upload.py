@@ -9,13 +9,15 @@
 
 The metadata comes from out/<name>_youtube.json, written by youtube.py (edit "title", "description", "tags"
 there, or pass --title N to pick title option N). A _youtube.json path may be given instead of the edit file.
-The video is found next to the project: <name>_4K.mp4 or <name>.mp4 in the edit file's folder or the one above
+The video is found next to the project: the newest <name>_4K.mp4 or <name>.mp4 (also with _60fps) in the edit file's folder or the one above
 (C:/Videos/<Project>/); --video for anything else (one file only).
 
 Privacy: default "private" (only the owner sees it; publish in Studio). --publish-at schedules it: the video is
 uploaded private and YouTube makes it public at that time. Times are Europe/Vilnius (--tz) unless they carry
 an offset; with several files --every DAYS spaces them (default 1: long video first, then a Short a day, as
 the files are listed). A time in the past is refused (YouTube would publish at once).
+Playlists are looked up (or created with --create-playlist) before the first upload, so a wrong name stops the run
+while nothing has been sent; a second run also adds an uploaded video to a playlist it is still missing from.
 After the upload: the thumbnail (Shorts: once YouTube has finished processing, or it may not stick), the
 playlist(s), then a check that YouTube kept the privacy / schedule (an unaudited API project gets every upload
 locked to private: see SKILL.md). Each upload is recorded in out/<name>_upload.json (video id, link, schedule);
@@ -74,11 +76,12 @@ def find_meta(path):
 
 
 def find_video(od, name):
+    """The newest <name>[_4K][_60fps].mp4 in the project folder, else in the work folder."""
     work = os.path.dirname(od); proj = os.path.dirname(work)
     for d in (proj, work):
-        for f in (f'{name}_4K.mp4', f'{name}.mp4'):
-            if os.path.exists(os.path.join(d, f)):
-                return os.path.join(d, f)
+        hits = [p for p in (os.path.join(d, name + s + '.mp4') for s in ('_4K', '_4K_60fps', '', '_60fps')) if os.path.exists(p)]
+        if hits:
+            return max(hits, key=os.path.getmtime)
     return None
 
 
@@ -111,9 +114,12 @@ def build(meta, a, publish_at):
     """The videos.insert / videos.update body, and a list of problems (empty = OK)."""
     errs = []
     opts = meta.get('title_options') or [meta['title']]
-    title = opts[a.title - 1] if a.title else meta['title']
-    if a.title and not 1 <= a.title <= len(opts):
-        errs.append(f'--title {a.title}: there are {len(opts)} title options')
+    title = meta['title']
+    if a.title is not None:
+        if 1 <= a.title <= len(opts):
+            title = opts[a.title - 1]
+        else:
+            errs.append(f'--title {a.title}: there are {len(opts)} title options')
     short = meta.get('format') == 'short'
     if short and '#shorts' not in title.lower():
         title = f'{title} #shorts'
@@ -311,11 +317,30 @@ def playlist_id(yt, name, create, privacy, cache):
 def add_to_playlist(yt, pid, vid):
     from googleapiclient.errors import HttpError
     try:
+        if call(yt.playlistItems().list(part='id', playlistId=pid, videoId=vid), 'playlist').get('items'):
+            return 'already in it'
         call(yt.playlistItems().insert(part='snippet', body={'snippet': {'playlistId': pid, 'resourceId':
                                                                          {'kind': 'youtube#video', 'videoId': vid}}}), 'playlist')
         return 'added'
     except HttpError as ex:
         return f'failed ({ex.resp.status})'
+
+
+def join_playlist(yt, it, vid, cache):
+    """Add an uploaded video to its playlist and record it; [] when there is nothing to do."""
+    if not it['playlist'] or it['done'].get('playlist_id') == cache[it['playlist']]:
+        return []
+    pid = cache[it['playlist']]; got = add_to_playlist(yt, pid, vid)
+    if not got.startswith('failed'):
+        it['done'].update(playlist=it['playlist'], playlist_id=pid); save_record(it)
+    else:
+        got += '; run the same command again to retry'
+    return [f"playlist \"{it['playlist']}\": {got}"]
+
+
+def save_record(it):
+    with open(it['rec'], 'w', encoding='utf-8') as f:
+        json.dump(it['done'], f, ensure_ascii=False, indent=2)
 
 
 def verify(yt, vid, body):
@@ -454,11 +479,15 @@ def main():
     cid, ctitle = channel(yt)
     print(f'\nchannel: "{ctitle}" ({cid})')
     cache, summary = {}, []
+    for it in items:                               # before any upload: a wrong playlist name must stop the run here
+        if it['playlist']:
+            playlist_id(yt, it['playlist'], a.create_playlist, a.playlist_privacy, cache)
     for it in items:
         b, short = it['body'], it['short']
         if it['done'] and not a.force:
             if not a.update:
-                summary.append((it, it['done']['video_id'], 'skipped (already uploaded)', [])); continue
+                vid = it['done']['video_id']
+                summary.append((it, vid, 'skipped (already uploaded)', join_playlist(yt, it, vid, cache))); continue
             vid = it['done']['video_id']; print(f"\n== updating {it['name']} ({vid})")
             if not (a.publish_at or a.privacy):        # keep what YouTube has (a schedule, or public by now)
                 b = {k: v for k, v in b.items() if k != 'status'}
@@ -467,7 +496,7 @@ def main():
             it['done'].update(title=b['snippet']['title'], updated_at=dt.datetime.now().isoformat(timespec='seconds'))
             if 'status' in b:
                 it['done'].update(privacy=b['status']['privacyStatus'], publish_at=b['status'].get('publishAt'))
-            json.dump(it['done'], open(it['rec'], 'w', encoding='utf-8'), ensure_ascii=False, indent=2)
+            save_record(it); notes += join_playlist(yt, it, vid, cache)
             summary.append((it, vid, 'updated', notes + (verify(yt, vid, b) if 'status' in b else []))); continue
         if not a.skip_qc:
             q = subprocess.run([sys.executable, os.path.join(HERE, 'qc.py'), it['video'], '--kind', 'final'])
@@ -476,11 +505,11 @@ def main():
         print(f"\n== uploading {it['name']}: {os.path.basename(it['video'])}")
         resp = upload_file(yt, it['video'], b, not a.no_notify)
         vid = resp['id']; url, studio = links(vid, short); notes = []
-        rec = {'video_id': vid, 'url': url, 'studio': studio, 'channel': ctitle, 'channel_id': cid,
+        it['done'] = {'video_id': vid, 'url': url, 'studio': studio, 'channel': ctitle, 'channel_id': cid,
                'title': b['snippet']['title'], 'privacy': b['status']['privacyStatus'],
                'publish_at': b['status'].get('publishAt'), 'file': it['video'],
                'uploaded_at': dt.datetime.now().isoformat(timespec='seconds')}
-        json.dump(rec, open(it['rec'], 'w', encoding='utf-8'), ensure_ascii=False, indent=2)   # before anything can fail
+        save_record(it)                            # before anything can fail
         if it['thumb']:
             if short:
                 print(f'  waiting for YouTube to process the Short (up to {a.wait:.0f} min) before the thumbnail')
@@ -489,9 +518,7 @@ def main():
                              f'thumbnail: not set (processing {st}); later: upload.py {it["path"]} --update')
             else:
                 notes.append(f"thumbnail: {set_thumb(yt, vid, it['thumb'])}")
-        if it['playlist']:
-            pid = playlist_id(yt, it['playlist'], a.create_playlist, a.playlist_privacy, cache)
-            notes.append(f"playlist \"{it['playlist']}\": {add_to_playlist(yt, pid, vid)}")
+        notes += join_playlist(yt, it, vid, cache)
         summary.append((it, vid, 'uploaded', notes + verify(yt, vid, b)))
 
     from zoneinfo import ZoneInfo

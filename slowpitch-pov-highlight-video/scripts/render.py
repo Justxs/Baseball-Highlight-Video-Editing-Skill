@@ -7,9 +7,10 @@
 
 Needs colorstats.json (grade.py stats) next to the edit file.
 """
-import json, os, re, subprocess, sys, tempfile
-from common import (load, validate, proxy, clip_name, FPS, short_overlay, text_overlay, pieces, out_len, HOOK_S, LABEL_S,
-                    loudnorm, stab_opts, stab_transform, scale_trf, STAB_DETECT_W, CLASSIC_TOP)
+import os, re, subprocess, sys, tempfile
+import steady
+from common import (load, validate, proxy, clip_name, short_overlay, text_overlay, pieces, out_len, HOOK_S, LABEL_S,
+                    loudnorm, CLASSIC_TOP)
 from grade import chain
 
 
@@ -41,7 +42,7 @@ def music(e, out, codec):
           + (f", {n_sfx} stingers" if n_sfx else ''))
 
 
-def short_filter(g, W, H, src='[0:v]', pre='fps=30000/1001,', layout='classic', cx=0.5):
+def short_filter(g, W, H, src='[0:v]', pre='', layout='classic', cx=0.5):
     """Vertical Short layout (filter_complex; [1:v] = the title overlay PNG) -> [o].
     classic: blurred, dimmed full-height background + the 4:5 centre of the frame, 1350/1920 of the height, its
              top at CLASSIC_TOP (the titles sit above it, the bar below stays clear for YouTube's own text).
@@ -58,7 +59,7 @@ def short_filter(g, W, H, src='[0:v]', pre='fps=30000/1001,', layout='classic', 
 
 def speed_graph(it):
     """Speed pieces of a play (trim + setpts + concat) from [0:v]. Returns (graph parts, output label)."""
-    pc = pieces(it, it['frames'] / FPS); parts = []; cur = '[0:v]'
+    pc = pieces(it, it['frames'] / it['_fps']); parts = []; cur = '[0:v]'
     if any(abs(f - 1) > 1e-6 for _, _, f in pc):
         k = len(pc); s0 = it['start']
         parts.append('[0:v]split=%d%s' % (k, ''.join(f'[s{i}]' for i in range(k))) if k > 1 else '[0:v]null[s0]')
@@ -69,40 +70,16 @@ def speed_graph(it):
     return parts, cur
 
 
-def stab_detect(it, inputs, src_wh, cwd):
-    """Pass 1 of stabilising a play: measure the camera's shake on exactly the frames the render will use
-    (same seek, speed pieces and 29.97 fps), at proxy width so a 4K play takes seconds, not minutes, write
-    <cwd>/stab.trf scaled to the source frame, and work out the zoom full smoothing needs. inputs = the ffmpeg
-    input args of the play's source. Returns the transform filter for play_graph(stab=...); ffmpeg must then
-    run with cwd as its working folder."""
-    o = stab_opts(it); parts, cur = speed_graph(it)
-    parts.append(f"{cur}fps=30000/1001,scale={STAB_DETECT_W}:-2,format=yuv420p,"
-                 f"vidstabdetect=shakiness={o['shake']}:accuracy=15:stepsize=6:result=stab.trf[d]")
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', *inputs, '-filter_complex', ';'.join(parts), '-map', '[d]',
-                    '-frames:v', str(it['frames']), '-f', 'null', '-'], check=True, cwd=cwd)
-    scale_trf(os.path.join(cwd, 'stab.trf'), src_wh[0] / STAB_DETECT_W)
-    # vid.stab works out its edge-hiding zoom when it loads the transforms: one blank frame is enough to read it
-    r = subprocess.run(['ffmpeg', '-hide_banner', '-v', 'verbose', '-f', 'lavfi', '-i',
-                        f"color=s={src_wh[0]}x{src_wh[1]}:d=0.1", '-vf',
-                        f"format=yuv420p,vidstabtransform=input=stab.trf:smoothing={o['smooth']}:optzoom=1",
-                        '-frames:v', '1', '-f', 'null', '-'], capture_output=True, text=True, cwd=cwd).stderr
-    m = re.search(r'Final zoom: (-?[\d.]+)', r); need = float(m.group(1)) if m else 99.0
-    f = stab_transform(it, src_wh, need)
-    print(f"stabilise {it['clip']} @{it['start']:.2f}: needs {need:.1f} % zoom" +
-          ('' if need <= o['max_zoom'] else f" > max_zoom {o['max_zoom']:g} %: zoom {o['max_zoom']:g} %, shake partly removed"))
-    return f
-
-
 def play_graph(e, it, g, W, H, n_inputs, src_wh, stab=None):
     """filter_complex for one play -> [f]. Input [0:v] = the source seeked to it['start']; for a Short [1:v] =
     the title overlay; inputs from n_inputs on = text overlays (label / hook) as listed by text_layers().
     Order: speed pieces (trim + setpts + concat, so 0.5x from the 59.94 fps originals keeps every frame)
-    -> 29.97 fps -> stabilisation (stab = stab_detect()'s filter; ffmpeg's cwd = its folder) -> grade
+    -> the render's frame rate (stab = steady.TAGS when [0:v] is a stabilised raw stream from steady.py) -> grade
     -> landscape crop -> zoom (static crop, or a push-in with zoompan) -> layout -> text.
     Returns (graph, layers)."""
     short = e['format'] == 'short'; n = it['frames']
     parts, cur = speed_graph(it)
-    vf = "fps=30000/1001," + (stab + ',' if stab else '') + g
+    vf = f"fps={it['_rate']}," + (stab + ',' if stab else '') + g
     c = it.get('crop', 0.0)
     if c and not short:
         vf += f",crop=iw*{1 - c}:ih*{1 - c}:iw*{c}:ih*{c / 2}"
@@ -118,12 +95,12 @@ def play_graph(e, it, g, W, H, n_inputs, src_wh, stab=None):
                        f"max(0\\,min(ih-oh\\,ih*{zy:.4f}-oh/2))")
         else:          # slow push-in (or pull-out) over the whole segment
             if 'over' in z:    # eased move from z to "to": starts "at" s into the segment, takes "over" s
-                pr = f"min(1\\,max(0\\,(on/{FPS:.5f}-{z.get('at', 0):.3f})/{z['over']:.3f}))"
+                pr = f"min(1\\,max(0\\,(on/{it['_fps']:.5f}-{z.get('at', 0):.3f})/{z['over']:.3f}))"
                 zz = f"{z0:.4f}+({z1 - z0:.4f})*{pr}*{pr}*(3-2*{pr})"
             else:
                 zz = f"{z0:.4f}+({z1 - z0:.4f})*min(on/{max(1, n - 1)}\\,1)"
             vf += (f",zoompan=z='{zz}':x='max(0\\,min(iw-iw/zoom\\,iw*{zx:.4f}-iw/zoom/2))':"
-                   f"y='max(0\\,min(ih-ih/zoom\\,ih*{zy:.4f}-ih/zoom/2))':d=1:s={sw}x{sh}:fps=30000/1001")
+                   f"y='max(0\\,min(ih-ih/zoom\\,ih*{zy:.4f}-ih/zoom/2))':d=1:s={sw}x{sh}:fps={it['_rate']}")
     if short:
         g2 = short_filter(vf, W, H, src=cur, pre='', layout=e.get('layout', 'classic'), cx=it.get('cx', e.get('cx', 0.5)))
         parts.append(g2.replace('[o]', '[t0]'))
@@ -158,18 +135,18 @@ def text_layers(e, it):
             at = out_len(it, it['start'], it['slowmo'][0])
         else:
             at = 0.4
-        dur = min(LABEL_S, it['frames'] / FPS - at - 0.05)
+        dur = min(LABEL_S, it['frames'] / it['_fps'] - at - 0.05)
         if dur > 0.6:
             out.append((it['label'], 'label', at, dur))
     return out
 
 
 def overlay_inputs(e, it, W, H, td):
-    """ffmpeg input args for a play's text layers (PNGs looped at 29.97 fps)."""
+    """ffmpeg input args for a play's text layers (PNGs looped at the render's frame rate)."""
     args = []
     for j, (text, kind, _, _) in enumerate(text_layers(e, it)):
         p = os.path.join(td, f'txt{j}.png'); text_overlay(e, text, kind, W, H, p)
-        args += ['-loop', '1', '-framerate', '30000/1001', '-i', p]
+        args += ['-loop', '1', '-framerate', it['_rate'], '-i', p]
     return args
 
 
@@ -184,13 +161,16 @@ def segment(e, it, out, W, H, final=False):
             render_card(e, e['timeline'].index(it), W, H, out, final)
             return
         src = os.path.abspath(proxy(e, it['clip'])); g = chain(e, clip_name(e, it['clip']))
-        ins = ['-ss', f"{it['start']:.3f}", '-i', src]
-        stab = stab_detect(it, ins, size(src), td) if stab_opts(it) else None
+        path = steady.path_of(e, it); args = []
         if e['format'] == 'short':
-            ov = os.path.join(td, 'ov.png'); short_overlay(e, W, H, ov); ins += ['-i', ov]
-        fc, _ = play_graph(e, it, g, W, H, 2 if e['format'] == 'short' else 1, size(src), stab)
-        subprocess.run(['ffmpeg', '-v', 'error', '-y', *ins, *overlay_inputs(e, it, W, H, td), '-filter_complex', fc,
-                        '-map', '[f]', '-frames:v', str(n), *x264(os.path.abspath(out), 20, 'veryfast')], check=True, cwd=td)
+            ov = os.path.join(td, 'ov.png'); short_overlay(e, W, H, ov); args += ['-i', ov]
+        fc, _ = play_graph(e, it, g, W, H, 2 if e['format'] == 'short' else 1, size(src), steady.TAGS if path else None)
+        args += [*overlay_inputs(e, it, W, H, td), '-filter_complex', fc, '-map', '[f]', '-frames:v', str(n),
+                 *x264(os.path.abspath(out), 20, 'veryfast')]
+        if path:
+            steady.run(path, src, it['start'], args)
+        else:
+            run(['ffmpeg', '-v', 'error', '-y', '-ss', f"{it['start']:.3f}", '-i', src, *args])
 
 
 def size(src):
@@ -210,7 +190,7 @@ def preview(e):
         parts = []
         for i, it in enumerate(e['timeline']):
             p = os.path.join(td, f'{i:03d}.mp4'); segment(e, it, p, W, H); parts.append(p)
-        open(os.path.join(td, 'l.txt'), 'w').writelines(f"file '{p}'\n" for p in parts)
+        open(os.path.join(td, 'l.txt'), 'w', encoding='utf-8').writelines(f"file '{p}'\n" for p in parts)
         wav = os.path.join(td, 'm.wav'); music(e, wav, ['-c:a', 'pcm_s16le'])
         dst = os.path.join(od, f"{e['name']}_preview.mp4")
         run(['ffmpeg', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', os.path.join(td, 'l.txt'), '-i', wav,
@@ -235,8 +215,9 @@ def assets(e, od):
 
 
 if __name__ == '__main__':
-    e = load(sys.argv[2])
+    e = load(sys.argv[2], final=sys.argv[1] == 'assets')      # the layers run at the final's frame rate
     errs = validate(e)
     if errs:
         raise SystemExit('edit file problems (fix, or run check.py):\n  ' + '\n  '.join(errs))
+    steady.ensure(e)                       # measures the plays marked "stabilise" once; the final uses the same path
     preview(e) if sys.argv[1] == 'preview' else assets(e, sys.argv[3])

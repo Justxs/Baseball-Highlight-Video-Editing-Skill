@@ -11,8 +11,10 @@ explanations only: real edit files are plain JSON without comments.
   "format": "short",                                 // "short" (vertical 9:16, <=60 s) or "landscape" (16:9)
   "light": "outdoor",                                // "outdoor" (WB from clouds, sat 1.14) or "indoor" (WB from neutrals, sat 1.12)
   "bpm": 120,                                        // must match the music
+  "fps": 60,                                         // frame rate of the final: 60 (default) or 30
   "footage_dir": "/mnt/user-data/uploads/DCIM/DJI_001",
-  "clip_glob": "DJI_20261010*_{clip}_D.LRF",         // {clip} = 4-digit clip number; the 4K MP4 uses the same pattern
+  "clip_glob": "DJI_20261010*_{clip}_D.LRF",         // {clip} = 4-digit clip number; the 4K MP4 uses the same pattern.
+                                                     // A number used on two days: "clip": "20261010143000_0007"
   "originals_dir": "D:/videos to edit",              // optional: folder of the 4K _D.MP4s when they are not next to the proxies
   "max_seconds": 60,                                 // optional length cap; Shorts default 60 (user preference; YouTube allows 180)
   "layout": "classic",                               // Shorts: "classic" (4:5 picture, all titles in the top bar) or "full" (9:16, small mark)
@@ -41,7 +43,7 @@ explanations only: real edit files are plain JSON without comments.
      "zoom": {"z": 1.0, "to": 1.3, "x": 0.5, "y": 0.6}},  // push-in 1.0 -> 1.3 towards (x, y); without "to" a fixed zoom
     {"clip": "0002", "start": 133.0, "end": 142.5, "beats": 19, "outcome": "hit"},  // optional explicit length in beats
     {"clip": "0012", "start": 40.0, "end": 47.5, "outcome": "run",
-     "stabilise": true},                             // smooth a shaky play; or {"shake": 1-10, "smooth": frames, "max_zoom": %}
+     "stabilise": true},                             // steady a shaky play; or {"max_zoom": percent}
     {"card": {"title": "SEE YOU ON THE FIELD", "line3": "KAUNAS SLOWPITCH · OUTDOOR TRAINING · 19 . 08 . 2026",
               "bg_clip": "0003", "bg_time": 64.4, "still": true}, "beats": 22}   // closing card on a still photo, >= 10 s
   ],
@@ -69,8 +71,9 @@ Rules:
   rounded **up**, so a play runs up to one beat past `end` and never stops before it. Set `end` just after
   the throw. Output seconds count slow motion (longer) and `fast` (shorter). Explicit `beats` that would
   stop a play before `end` are refused, except on `"teaser": true` entries.
-- `outcome`: what worked (hit / catch / throw / out / run). drop / miss / fumble / error / foul ... are
-  refused: only successful plays go in. `draft_edit.py` writes `"TODO"`, which is refused too.
+- `outcome`: what worked (hit / catch / throw / out / run), or `kept` for one of the few entertaining misses that
+  stay in (`check.py` warns above 15 % of the plays). drop / miss / fumble / error / foul ... are refused: those
+  plays go to `rejected`. `draft_edit.py` writes `"TODO"`, which is refused too.
 - `slowmo` / `fast` ranges are in source seconds, inside the play, not overlapping; factors 0.25..4.
 - `zoom`: `z` (and `to`) 1.0..2.0, `x` / `y` = the point to zoom towards, as fractions of the frame.
   With `"over": s` (and `"at": s`) the move from `z` to `to` starts `at` seconds into the segment and eases
@@ -79,12 +82,12 @@ Rules:
   the sharp foreground crop in the `"classic"` layout (default 0.5).
 - Thumbnails (`thumb` / `thumbs`): `"zoom": 2.3` crops a close-up of the 4K frame around (`x`, `y`)
   (fractions of the frame), for a glove or a ball on the tee that is small in the shot.
-- `stabilise` (or `stabilize`): `true`, or `{"shake": 6, "smooth": 15, "max_zoom": 12}`. `shake` = how shaky
-  the play is (1-10, higher measures larger jumps), `smooth` = frames on each side the camera path is averaged
-  over, `max_zoom` = the most the frame may be enlarged (percent) to hide the moving edges. The render
-  measures the shake and prints the zoom it needs; above `max_zoom` it zooms `max_zoom` and only removes part
-  of the shake. Needs ffmpeg with vidstab (`check.py` says so if missing). Slow motion and `fast` are
-  applied first, so the smoothing works on what the viewer sees.
+- `fps`: frame rate of the final, 60 (59.94, the default) or 30 (29.97, only when the user asks). Previews are always 29.97.
+- `stabilise` (or `stabilize`): `true`, or `{"max_zoom": 10}` = the most the frame may be enlarged (percent, 2-25,
+  default 18) to hide the moving edges; how much is used depends on the measured shake. On a play, or at the top of
+  the edit file for every play (then `false` on a play opts it out). Works on the source before slow motion and `fast`. Needs
+  OpenCV (`preflight.sh` installs it). The measured paths are kept in `steady/`: keep that folder until the final is
+  rendered; delete it to measure again. The old keys `shake` and `smooth` are ignored.
 - `check.py` prints every segment with how far it runs past `end`, and lists problems (length cap, BPM
   vs the music's sidecar JSON, music too short, segment past the end of its clip, missing clips).
   `render.py` runs the same checks and refuses to render while any remain.

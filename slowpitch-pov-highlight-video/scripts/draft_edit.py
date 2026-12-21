@@ -18,7 +18,8 @@ WORKED, or move the play to the edit's "rejected" list with the reason (check.py
 This is a DRAFT. Look at every strip, fix start/end (whole plays: through the catch AND the throw),
 delete non-plays and "_" keys, then run check.py. Never send a preview built from an unchecked draft.
 """
-import argparse, json, os, re, sys
+import argparse, json, os, re, shlex, sys
+from collections import Counter
 
 ap = argparse.ArgumentParser(); ap.add_argument('hits')
 ap.add_argument('--name', required=True); ap.add_argument('--format', default='landscape', choices=['landscape', 'short'])
@@ -31,7 +32,9 @@ ap.add_argument('--merge', type=float, default=6.0)
 a = ap.parse_args()
 if a.pre is None:
     a.pre = 0.6 if a.format == 'short' else 1.5
-SHEETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sheets.py')
+SHEETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sheets.py').replace('\\', '/')
+PY = shlex.quote(sys.executable.replace('\\', '/') or 'python')      # `python3` is a Store stub on the PC
+NAME = re.compile(r'DJI_((\d{8})\d{6})_(\d{4})_D\.LRF$', re.I)
 
 
 
@@ -40,12 +43,16 @@ def heard_of(g):
     return ', '.join(f"{h['t']:g} {h['sound']}" + (f" z{h['z'][h['sound']]:g}" if 'z' in h else '') for h in g if 'sound' in h)
 
 
-hits = json.load(open(a.hits)); timeline = []; strips = []; date = None
+with open(a.hits, encoding='utf-8') as f:
+    hits = json.load(f)
+timeline = []; strips = []
+named = [m for m in map(NAME.match, hits) if m]
+dates = {m.group(2) for m in named}; numbers = Counter(m.group(3) for m in named)      # a session can span days
 for fname in sorted(hits):
-    m = re.match(r'DJI_(\d{8})\d{6}_(\d{4})_D\.LRF$', fname, re.I)
+    m = NAME.match(fname)
     if not m:
         print(f'# skipped {fname}: not a DJI_<datetime>_<NNNN>_D.LRF name', file=sys.stderr); continue
-    date = date or m.group(1); clip = m.group(2)
+    clip = m.group(3) if numbers[m.group(3)] == 1 else f'{m.group(1)}_{m.group(3)}'      # same number on two days
     hs = [h for h in hits[fname] if h['db_over'] >= a.db or h.get('from') == 'cheer']
     groups = []
     for h in hs:
@@ -64,10 +71,11 @@ for fname in sorted(hits):
             play['_cheer'] = cheer                   # the team cheered: a candidate for slowmo / label / teaser
         timeline.append(play)
         strips.append((f'# {clip} @{s:.1f}: {heard}' + (f', CHEER z{cheer:g}' if cheer else '') + '\n' if heard else '') +
-                      f'python3 {SHEETS} strip strip_{clip}_{s:.0f}.jpg {a.footage}/{fname}:{max(0, s - 1):.2f}:{e + 1:.2f} --step 0.25')
+                      f'{PY} {shlex.quote(SHEETS)} strip strip_{clip}_{s:.0f}.jpg '
+                      + shlex.quote(f'{a.footage}/{fname}:{max(0, s - 1):.2f}:{e + 1:.2f}') + ' --step 0.25')
 
 edit = {'name': a.name, 'rejected': [], 'title': a.name.replace('_', ' '), 'format': a.format, 'light': a.light, 'bpm': a.bpm,
-        'sfx': True, 'footage_dir': a.footage, 'clip_glob': f'DJI_{date or "*"}*_{{clip}}_D.LRF', 'music': {'wav': a.music, 'start': 0.0},
+        'sfx': True, 'footage_dir': a.footage, 'clip_glob': f'DJI_{next(iter(dates)) if len(dates) == 1 else ""}*_{{clip}}_D.LRF', 'music': {'wav': a.music, 'start': 0.0},
         'timeline': timeline}
 if a.format == 'short':
     edit['titles'] = {'title': 'TITLE', 'sub': 'SUBTITLE', 'footer': 'KAUNAS SLOWPITCH', 'footer_sub': 'PLACE · DD . MM . YYYY',

@@ -1,6 +1,8 @@
 """Per-clip colour correction.
 
-  python3 grade.py stats EDIT.json [EDIT2.json ...]   -> colorstats.json next to the first edit file
+  python3 grade.py stats EDIT.json [EDIT2.json ...] [--fresh]   -> colorstats.json next to each edit file
+      Adds to the file: clips measured before keep their values, so a preview that was approved looks the same in
+      the final. --fresh measures them again (or change the edit's "light", which does it for that light).
   python3 grade.py show  EDIT.json                    -> prints each clip's ffmpeg filter chain
 
 Grade = white balance from a neutral reference (outdoor: overcast clouds in the top half;
@@ -52,10 +54,19 @@ def stats_path(e):
     return os.path.join(e['_dir'], 'colorstats.json')
 
 
+def read_stats(p):
+    if not os.path.exists(p):
+        return {}
+    with open(p, encoding='utf-8') as f:
+        return json.load(f)
+
+
 def chain(e, name, saturation=True):
     p = stats_path(e)
     if p not in _cache:
-        _cache[p] = json.load(open(p))
+        _cache[p] = read_stats(p)
+    if name not in _cache[p]:
+        raise SystemExit(f'no colour measurement for {name}: run  python grade.py stats {e["name"]}\'s edit file  first')
     s = _cache[p][name]; R, G, B = s['wb']
     rr = clamp(G / R * 0.995, 0.93, 1.08); bb = clamp(G / B * 1.015, 0.90, 1.06)
     g = clamp(math.log(s['fg']) / math.log(0.30), 0.95, 1.5)
@@ -65,22 +76,25 @@ def chain(e, name, saturation=True):
             "curves=all='0/0 0.06/0.045 0.5/0.5 0.94/0.955 1/1'")
 
 
-def cmd_stats(edits):
-    out = {}
+def cmd_stats(edits, fresh=False):
+    done = set()
     for e in edits:
+        p = stats_path(e); out = read_stats(p)
         for c, ts in sample_times(e).items():
-            n = clip_name(e, c)
-            if n not in out:
-                out[n] = measure(proxy(e, c), sorted(ts), e['light'])
-                print(c, out[n])
-    json.dump(out, open(stats_path(edits[0]), 'w'), indent=1)
+            n = clip_name(e, c); old = out.get(n)
+            if (p, n) in done or (old and not fresh and old.get('light', e['light']) == e['light']):
+                continue
+            out[n] = dict(measure(proxy(e, c), sorted(ts), e['light']), light=e['light']); done.add((p, n))
+            print(c, out[n])
+        with open(p, 'w', encoding='utf-8') as f:
+            json.dump(out, f, indent=1)
 
 
 if __name__ == '__main__':
-    cmd, files = sys.argv[1], sys.argv[2:]
+    cmd = sys.argv[1]; files = [f for f in sys.argv[2:] if f != '--fresh']
     edits = [load(f) for f in files]
     if cmd == 'stats':
-        cmd_stats(edits)
+        cmd_stats(edits, '--fresh' in sys.argv)
     elif cmd == 'show':
         for e in edits:
             for c in sample_times(e):

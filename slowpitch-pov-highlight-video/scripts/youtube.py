@@ -33,10 +33,10 @@ bat on the plate, ball in the glove, a face), never a wide field: pick the frame
 sharpness (variance of the Laplacian at 640x360) is printed; under SHARP_MIN it warns (a 720p proxy
 frame always scores low: judge on the 4K original). Look at the result.
 """
-import glob, json, os, re, subprocess, sys
+import json, os, re, subprocess, sys
 import numpy as np
 from PIL import Image, ImageDraw
-from common import load, proxy, clip_name, ink, put, rule, scrim, band, stack, _wrap, TINT
+from common import load, original, proxy, ink, put, rule, scrim, band, stack, _wrap, TINT
 from grade import chain
 
 
@@ -67,17 +67,11 @@ def chapters(e):
 
 def source(e, clip):
     """(path, clip name) of the 4K original if present, else of the proxy."""
-    od = e.get('originals_dir') or e['footage_dir']
     try:
-        name = clip_name(e, clip)
-        hits = [os.path.join(od, name + '.MP4')]
-    except FileNotFoundError:                     # proxies already cleaned up
-        hits = sorted(glob.glob(os.path.join(od, e.get('clip_glob', 'DJI_*_{clip}_D.LRF').format(clip=clip)
-                                             .rsplit('.', 1)[0] + '.MP4')))
-        name = os.path.basename(hits[0]).rsplit('.', 1)[0] if hits else None
-    if hits and os.path.exists(hits[0]):
-        return hits[0], name
-    return proxy(e, clip), clip_name(e, clip)
+        p = original(e, clip)
+    except FileNotFoundError:
+        p = proxy(e, clip)
+    return p, os.path.splitext(os.path.basename(p))[0]
 
 
 def sharpness(raw_gray, W, H):
@@ -186,7 +180,7 @@ def main(path):
     if ch:
         lines += ['Chapters:'] + [f'{ts(t)} {n}' for t, n in ch] + ['']
     side = os.path.splitext(os.path.join(e['_dir'], e['music']['wav']))[0] + '.json'
-    credit = json.load(open(side)).get('credit', {}).get('text') if os.path.exists(side) else None
+    credit = json.load(open(side, encoding='utf-8')).get('credit', {}).get('text') if os.path.exists(side) else None
     if credit:                         # only when a track's license requires it (track.py --credit)
         lines += [credit, '']
     lines += ['#slowpitch #softball #KaunasSlowpitch' + (' #shorts' if short else '')]

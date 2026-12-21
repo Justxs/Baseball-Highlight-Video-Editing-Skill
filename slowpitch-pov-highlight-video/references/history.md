@@ -22,3 +22,5 @@ titles/branding consistently. `seed` is the `music.py --seed` used. "?" = not re
 | 2026-12-16 | Indoor training Part 2 Batting (4:04) | landscape | edm (variant 1, key 3) | 128 | 1216 | uploaded + scheduled with upload.py (18-19 Dec) |
 | 2026-12-16 | 8 Shorts: Double Plays, Glove Work, Ground Balls, Charge It, Live Batting, Tee Work, On the Tee, Swing Warm-up | short | phonk, trap, funkhouse, dnb, edm, synthwave, reggaeton, boombap (in that order) | - | 1611-1618 | one track per Short; scheduled one a day 20-28 Dec, also on TikTok |
 | 2026-12-16 | Short 9: Over the Shoulder | short | trap (variant 2, key -4) | 140 | 1619 | |
+| 2026-12-19 | Indoor game (5:02, 56 plays, 4 of them kept misses) | landscape | funkhouse (style read from the BPM) | 124 | ? | first video stabilised with the lens model; rendered again at 60 fps (95 Mbps, 3.6 GB); uploaded 20 Dec |
+| 2026-12-19 | Game Shorts: Third Base, Turn Two, Safe at Home, Team at Bat | short | dnb, synthwave, reggaeton, dnb (in that order, read from the BPM) | - | ? | 60 fps; scheduled one a day 29 Dec to 1 Jan, 18:00 |

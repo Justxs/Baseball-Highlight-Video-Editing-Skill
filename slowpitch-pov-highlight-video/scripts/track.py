@@ -132,7 +132,7 @@ info = dict(out=a.out, style='library', source_file=os.path.basename(a.src), bpm
             lufs=ln['I'], true_peak=ln['TP'], peaks_limited_db=ln['limited'],
             sections=sections, section_starts=starts,
             credit=dict(title=a.title, artist=a.artist, license=a.license, source=a.source, text=a.credit))
-json.dump(info, open(os.path.splitext(a.out)[0] + '.json', 'w'), indent=1)
+json.dump(info, open(os.path.splitext(a.out)[0] + '.json', 'w', encoding='utf-8'), indent=1)
 print(json.dumps({k: info[k] for k in ('bpm', 'cut_at', 'grid_error_ms', 'seconds', 'lufs', 'true_peak', 'section_starts')}))
 if err > 15:
     print('WARNING: beats do not sit on one straight grid (live drummer or tempo changes?): cuts may drift; '
