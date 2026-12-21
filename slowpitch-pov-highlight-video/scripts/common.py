@@ -2,11 +2,13 @@
 
 An edit file (JSON) describes one video. See references/edit_format.md.
 """
-import glob, json, math, os, subprocess
+import glob, importlib.util, json, math, os, subprocess
 # numpy / Pillow are imported inside the functions that need them, so load() also works in a bare
 # bare Python (check.py) without the imaging modules.
 
-FPS = 30000 / 1001                     # timeline frame rate (29.97)
+FPS = 30000 / 1001                     # preview frame rate (the proxies are 29.97 fps)
+RATES = {30: '30000/1001', 60: '60000/1001'}      # "fps" in an edit file -> exact rate of the FINAL
+FINAL_FPS = 60                         # the originals are 59.94 fps; at 30 fast POV motion looked smeared (2026-12-20)
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIRS = [os.path.join(HERE, '..', 'assets', 'fonts'), os.path.expanduser('~/.fonts'),
              os.path.join(os.environ.get('LOCALAPPDATA', ''), 'Microsoft', 'Windows', 'Fonts'), 'C:/Windows/Fonts',
@@ -80,10 +82,23 @@ def pieces(it, length):
     return [p for p in out if p[1] - p[0] > 1e-4]
 
 
-def load(path):
+def load(path, final=False):
     """Load an edit file and add the beat plan: t (s), beats, frames, start_f for every timeline entry.
-    A play's length is measured in OUTPUT seconds (slow motion makes it longer, "fast" shorter)."""
-    e = json.load(open(path))
+    A play's length is measured in OUTPUT seconds (slow motion makes it longer, "fast" shorter).
+    Previews are planned at 29.97 fps (the proxies' rate), finals (final=True: render.py assets, final.py) at the
+    edit's "fps" (60 by default, or 30). The cuts sit at the same times in both, to within a frame."""
+    with open(path, encoding='utf-8') as f:
+        e = json.load(f)
+    want = e.get('fps', FINAL_FPS)
+    if want not in RATES:
+        raise SystemExit(f'{path}: "fps" must be 60 or 30, not {want!r}')
+    rate = RATES[want if final else 30]; fps = int(rate.split('/')[0]) / 1001
+    e['_fps'], e['_rate'] = fps, rate
+    for k in ('stabilise', 'stabilize'):                # on the edit = on every play that doesn't say otherwise
+        if k in e:
+            for it in e['timeline']:
+                if not {'stabilise', 'stabilize'} & set(it):
+                    it['stabilise'] = e[k]
     e.setdefault('bpm', 120); e.setdefault('format', 'landscape'); e.setdefault('light', 'outdoor')
     e['_dir'] = os.path.dirname(os.path.abspath(path))
     beat = 60.0 / e['bpm']; t = 0.0
@@ -94,14 +109,14 @@ def load(path):
             # round UP: a play may run a little past `end`, never stop before it (no cuts before the throw).
             # Teaser moments (cold open) may be as short as 2 beats.
             it['beats'] = max(2 if it.get('teaser') else 6, math.ceil(it['_content'] / beat - 0.02))
-        it['t'] = t
-        it['start_f'] = round(t * FPS)
-        it['frames'] = round((t + it['beats'] * beat) * FPS) - it['start_f']
+        it['t'] = t; it['_fps'], it['_rate'] = fps, rate
+        it['start_f'] = round(t * fps)
+        it['frames'] = round((t + it['beats'] * beat) * fps) - it['start_f']
         if 'clip' in it:
-            pc = pieces(it, it['frames'] / FPS); it['_src_end'] = pc[-1][1] if pc else it['start']
+            pc = pieces(it, it['frames'] / fps); it['_src_end'] = pc[-1][1] if pc else it['start']
         t += it['beats'] * beat
-    e['total_frames'] = round(t * FPS)
-    e['duration'] = e['total_frames'] / FPS
+    e['total_frames'] = round(t * fps)
+    e['duration'] = e['total_frames'] / fps
     return e
 
 
@@ -119,7 +134,7 @@ def validate(e):
     else:
         side = os.path.splitext(wav)[0] + '.json'
         if os.path.exists(side):
-            mb = json.load(open(side)).get('bpm')
+            mb = json.load(open(side, encoding='utf-8')).get('bpm')
             if mb and abs(mb - e['bpm']) > 0.01:
                 errs.append(f"edit bpm {e['bpm']} does not match the music ({mb} BPM, {os.path.basename(side)})")
         start = m.get('start', 0.0); bar = 240.0 / e['bpm']
@@ -143,6 +158,9 @@ def validate(e):
             src = proxy(e, clip)
         except FileNotFoundError as x:
             errs.append(f"{where}: clip {clip} not found ({x})"); continue
+        if len(proxies(e, clip)) > 1:
+            errs.append(f"{where}: clip {clip} matches {len(proxies(e, clip))} files (same number on two days): "
+                        f"put the date in clip_glob, or use the full \"YYYYMMDDHHMMSS_{clip}\" as the clip")
         if 'card' in it:
             continue
         need = it['_src_end']
@@ -184,7 +202,8 @@ def play_errors(e, it, where):
     errs = []; beat = 60.0 / e['bpm']
     oc = str(it.get('outcome', '')).lower()
     if oc in NEGATIVE:
-        errs.append(f"{where}: outcome {oc!r}: only successful plays go in (move it to \"rejected\" with the reason)")
+        errs.append(f"{where}: outcome {oc!r}: move it to \"rejected\" with the reason, or set the outcome to \"kept\" if it "
+                    f"is one of the few entertaining misses the user wants in")
     if oc == 'todo' or it.get('_check') == 'TODO':
         errs.append(f"{where}: still a TODO draft entry: confirm the play on a strip, set outcome, remove _hits/_check")
     if not it.get('teaser') and it['beats'] * beat < it['_content'] - 0.05:
@@ -196,9 +215,15 @@ def play_errors(e, it, where):
             errs.append(f"{where}: speed factor {f} outside 0.25..4")
         if r1 <= r0 or r0 < last - 1e-6:
             errs.append(f"{where}: speed range {r0}-{r1} is empty, overlaps another or starts before `start`")
+        if r1 > it['end'] + 1e-6:
+            errs.append(f"{where}: speed range {r0}-{r1} runs past `end` ({it['end']})")
         last = r1
     z = it.get('zoom')
     if z:
+        if 'over' in z and (z['over'] <= 0 or z.get('at', 0) < 0):
+            errs.append(f"{where}: zoom.over must be > 0 s and zoom.at >= 0 s")
+        if ('over' in z or 'at' in z) and 'to' not in z:
+            errs.append(f"{where}: zoom.at / zoom.over need zoom.to (the zoom to move to)")
         for k in ('z', 'to'):
             if k in z and not 1.0 <= z[k] <= 2.0:
                 errs.append(f"{where}: zoom.{k} must be 1.0..2.0 (more is too soft even from 4K)")
@@ -209,11 +234,10 @@ def play_errors(e, it, where):
         errs.append(f"{where}: cx (Short crop centre) is a fraction of the width, 0..1")
     o = stab_opts(it)
     if o:
-        if not has_filter('vidstabdetect'):
-            errs.append(f"{where}: \"stabilise\" needs ffmpeg with libvidstab (the Gyan full build has it), "
-                        f"or remove the key")
-        if not (1 <= o['shake'] <= 10 and 1 <= o['smooth'] <= 60 and 2 <= o['max_zoom'] <= 25):
-            errs.append(f"{where}: stabilise shake 1..10, smooth 1..60 frames, max_zoom 2..25 percent")
+        if not (importlib.util.find_spec('cv2') and importlib.util.find_spec('scipy')):
+            errs.append(f"{where}: \"stabilise\" needs OpenCV: python -m pip install opencv-python-headless scipy")
+        if not 2 <= o['max_zoom'] <= 25:
+            errs.append(f"{where}: stabilise max_zoom 2..25 percent")
     return errs
 
 
@@ -239,21 +263,71 @@ def warnings(e):
         bar = 4 * beat
         if e.get('loop', True) and abs(e['duration'] / bar - round(e['duration'] / bar)) > 0.02:
             w.append(f"{e['duration']:.2f} s is not a whole number of bars ({bar:.3f} s): the loop back to the start lands off the bar")
+    kept = [it for it in e['timeline'] if it.get('outcome') == 'kept']
+    if len(kept) > max(1, 0.15 * len(e['timeline'])):
+        w.append(f'{len(kept)} plays are "kept" misses: keep them to a few, the good plays carry the video')
     for i, it in enumerate(tl):
         if 'clip' in it and not it.get('teaser') and 'outcome' not in it:
             w.append(f'timeline[{i}]: no outcome (hit / catch / throw / out / run): confirm it was a successful play')
+        z = it.get('zoom') or {}; peak = max(z.get('z', 1.0), z.get('to', 1.0)) / (1 - it.get('crop', 0.0))
+        if peak > 1.4:
+            w.append(f'timeline[{i}]: {peak:.2f}x zoom: check the preview, the user found tight framing "too much closed in"')
         if len(str(it.get('label', '')).split()) > 3:
             w.append(f'timeline[{i}]: label over 3 words')
     return w
 
 
-def proxy(e, clip):
-    """Path of the LRF proxy for a 4-digit clip number."""
-    pat = os.path.join(e['footage_dir'], e.get('clip_glob', 'DJI_*_{clip}_D.LRF').format(clip=clip))
-    hits = sorted(glob.glob(pat))
+def _files(e, clip, folder, ext):
+    """Files of a clip in a folder. clip = the 4-digit number, or "YYYYMMDDHHMMSS_NNNN" for exactly one file."""
+    glb = f'DJI_{clip}_D.LRF' if len(clip) > 4 else e.get('clip_glob', 'DJI_*_{clip}_D.LRF').format(clip=clip)
+    return sorted(glob.glob(os.path.join(folder, os.path.splitext(glb)[0] + (ext or os.path.splitext(glb)[1]))))
+
+
+def proxies(e, clip):
+    """Every proxy that matches a clip (more than one = the clip number is ambiguous; validate() refuses it)."""
+    return _files(e, clip, e['footage_dir'], None)
+
+
+def original(e, clip):
+    """4K camera original of a clip (edit key originals_dir; default: the proxies' folder)."""
+    d = e.get('originals_dir') or e['footage_dir']; hits = _files(e, clip, d, '.MP4')
     if not hits:
-        raise FileNotFoundError(pat)
+        raise FileNotFoundError(f'no 4K original of clip {clip} in {d}')
     return hits[0]
+
+
+def proxy(e, clip):
+    """Path of the LRF proxy for a clip (4-digit number, or "YYYYMMDDHHMMSS_NNNN")."""
+    hits = proxies(e, clip)
+    if not hits:
+        raise FileNotFoundError(f"no proxy of clip {clip} in {e['footage_dir']}")
+    return hits[0]
+
+
+def zoom_at(it, t):
+    """Zoom factor of a play t seconds into its segment (the same curve as render.play_graph)."""
+    z = it.get('zoom')
+    if not z:
+        return 1.0
+    z0 = z.get('z', 1.0); z1 = z.get('to', z0)
+    if 'over' in z:
+        p = min(1.0, max(0.0, (t - z.get('at', 0)) / z['over'])); p = p * p * (3 - 2 * p)
+    else:
+        p = min(1.0, max(0.0, t / max(1e-6, (it['frames'] - 1) / it['_fps'])))
+    return z0 + (z1 - z0) * p
+
+
+def framing(it, t):
+    """ffmpeg crop filters that frame a still moment of a landscape play as it looks t seconds into its segment
+    ("crop" and "zoom"). cards.py uses it so a dissolve meets the play
+    with the same framing."""
+    f = []; c = it.get('crop', 0.0); k = zoom_at(it, t); z = it.get('zoom') or {}
+    if c:
+        f.append(f'crop=iw*{1 - c}:ih*{1 - c}:iw*{c}:ih*{c / 2}')
+    if k > 1.001:
+        f.append(f"crop=iw/{k:.4f}:ih/{k:.4f}:max(0\\,min(iw-ow\\,iw*{z.get('x', 0.5):.4f}-ow/2)):"
+                 f"max(0\\,min(ih-oh\\,ih*{z.get('y', 0.5):.4f}-oh/2))")
+    return ','.join(f)
 
 
 def clip_name(e, clip):
@@ -342,54 +416,15 @@ def loudnorm(src, out, out_args, af='', lufs=LUFS, tp=TP, _depth=0):
     return res
 
 
-def has_filter(name, _cache={}):
-    """Is this ffmpeg filter compiled in? (vidstab needs a build with libvidstab, e.g. Gyan's full build.)"""
-    if 'list' not in _cache:
-        _cache['list'] = subprocess.run(['ffmpeg', '-hide_banner', '-filters'], capture_output=True, text=True).stdout
-    return f' {name} ' in _cache['list']
-
-
-# ---- stabilisation (optional, per play: "stabilise": true) ---------------------------------------------------
-STAB_DETECT_W = 1280          # motion is measured at proxy width (fast at 4K too) and scaled to the frame
-
+# ---- stabilisation ("stabilise": true on a play, or on the whole edit; steady.py does the work) ---------------
 
 def stab_opts(it):
-    """A play's stabilisation settings, or None. "stabilise": true, or {"shake": 1-10 (how shaky, default 6),
-    "smooth": frames each side the camera path is averaged over (default 15, ~0.5 s), "max_zoom": percent the
-    frame may be enlarged to hide the moving edges (default 12: sharp from the 4K original)}. "stabilize" is accepted too."""
+    """A play's stabilisation settings, or None. "stabilise": true, or {"max_zoom": percent the frame may be enlarged
+    to hide the moving edges (default 18; how much is used depends on the shake)}. "stabilize" is accepted too."""
     s = it.get('stabilise', it.get('stabilize'))
     if not s:
         return None
-    s = {} if s is True else dict(s)
-    return {'shake': int(s.get('shake', 6)), 'smooth': int(s.get('smooth', 15)), 'max_zoom': float(s.get('max_zoom', 12))}
-
-
-def stab_transform(it, src_wh, need_zoom, trf='stab.trf'):
-    """vidstabtransform for a play. need_zoom = the zoom (percent) vid.stab needs to hide every moving edge with
-    full smoothing (stab_detect measures it). Up to max_zoom: exactly that zoom (optzoom=1). Shakier than that:
-    max_zoom, and the corrections are capped to what that margin covers, so the frame never shows a black
-    edge and only part of the shake is removed. `trf` is a bare file name: ffmpeg runs with its folder as cwd
-    (a Windows C:/ path breaks filter-option parsing). The format is pinned on both sides: vid.stab aborts
-    or crashes when ffmpeg negotiates RGB for it (the grade's colorchannelmixer right after asks for RGB), and
-    it works in 8 bit, so a stabilised play loses the 10-bit headroom."""
-    o = stab_opts(it); w, h = src_wh
-    base = f"format=yuv420p,vidstabtransform=input={trf}:smoothing={o['smooth']}:interpol=bicubic:"
-    if need_zoom <= o['max_zoom']:
-        return base + "optzoom=1:crop=black,format=yuv420p"
-    z = o['max_zoom']; m = h * (1 - 1 / (1 + z / 100)) / 2           # margin per edge at the frame's height
-    return base + (f"zoom={z:g}:optzoom=0:crop=black:maxshift={max(1, round(0.65 * m))}:"
-                   f"maxangle={0.35 * m / (w / 2):.5f},format=yuv420p")
-
-
-def scale_trf(path, k):
-    """Scale vidstabdetect's local motions (measured at STAB_DETECT_W) by k to the frame the transform runs on."""
-    import re
-    if abs(k - 1) < 1e-3:
-        return
-    s = open(path).read()
-    s = re.sub(r'\(LM (-?\d+) (-?\d+) (-?\d+) (-?\d+) (-?\d+) ',
-               lambda g: '(LM ' + ' '.join(str(round(int(x) * k)) for x in g.groups()) + ' ', s)
-    open(path, 'w').write(s)
+    return {'max_zoom': float(s.get('max_zoom', 18)) if isinstance(s, dict) else 18.0}
 
 
 def font(kind, size, weight=800):

@@ -16,8 +16,11 @@ motion rules for every on-screen graphic: follow it when adding or changing one)
 
 ## The user's standing preferences (non-negotiable)
 
-1. **Only successful plays, only action, whole plays.** The user wants plays that worked: contact,
-   clean catches, good throws, safe on base. No misses, drops or fumbles. But **never cut a play as a drop
+1. **Good plays, only action, whole plays.** The video is carried by plays that worked: contact,
+   clean catches, good throws, safe on base. **A few entertaining misses may stay** ("some bad plays can be
+   included too", 2026-12-19: 4 of 56 plays): set `"outcome": "kept"` and a light label (TOO HIGH, TOO HOT); the
+   rest of the misses go to `rejected`. **Teammates' good plays and faces belong in it too**, not only the
+   wearer's own ("you can show more people too"). But **never cut a play as a drop
    or miss from the 720p proxy**: on Aug 17 two good catches (a high fly ball and a raised-glove grab) were
    cut as drops and the user had to point them out. Judge every doubtful catch on the 4K original
    (`sheets.py strip` on the `.MP4`, `--step 0.1`, `--zoom` on the glove): a catch = the ball goes into the
@@ -30,18 +33,24 @@ motion rules for every on-screen graphic: follow it when adding or changing one)
    **Catch-and-throw / long toss:** start ~1.4 s before the catch (ball visible in the air), end ~1.7 s
    **after the release** of the throw back, so the ball is well on its way to the partner. Pin the release
    on a 0.25 s strip for every play.
+   **Drills:** show a rep whole, to its end (the over-the-shoulder catches were cut short once), and name the
+   drill correctly: ask when a label is a guess.
    **Order:** keep plays in shooting order (clip number, then time). A warm-up throw placed after the
    batting was noticed at once.
 2. **No game sound.** Original, royalty-free music only (`music.py`), plus short transition stingers made
    fresh per video (`sfx.py`, see Engagement): never the camera's own audio. Cuts land on the beat. -14 LUFS with
    the true peak under -1 dBTP (YouTube's level; `qc.py` checks every rendered file).
-3. **Colour-corrected and high quality.** Final from the 4K originals, HEVC Main10.
+3. **Colour-corrected and high quality.** Final from the 4K originals, HEVC Main10, **59.94 fps** ("rerender my
+   final videos to 60fps", 2026-12-20): long videos and Shorts, the default of `render.py assets`, `final.py` and
+   `qc.py`. `"fps": 30` in the edit file only when the user asks. Previews stay at 29.97 (the proxies' rate): say so.
 4. **Preview first.** Send a preview for approval; the final starts only after a yes.
 5. **Branding:** "KAUNAS SLOWPITCH" plus event titles like "WARSAW SLOWPITCH TOURNAMENT 2026". Keep
-   titles positive and neutral (they lost the Warsaw final). Music they liked: 120 BPM stadium rock (Warsaw),
-   Funk House (Aug 17), trap (Nov 25), EDM (Aug 19). **A new style every video** (10 styles, each with progression / key / seed variants): `music.py`
-   refuses the last 4 different styles in `references/history.md` unless `--allow-repeat` (only when the
-   user asks for a style again). Add the history line for every video, or the check can't work.
+   titles positive and neutral (they lost the Warsaw final). Music they liked: Funk House (Aug 17), trap (Nov 25), EDM (Aug 19).
+   **Not rock** ("I dont like this music", 2026-12-09), unless the user asks for it. **Every video and every Short gets its
+   own track in a different style** ("switch between musics in each short, and both long form videos should have
+   different music styles"). **A new style every video** (10 styles, each with progression / key / seed variants): `music.py`
+   refuses the last 4 different styles in `references/history.md` unless `--allow-repeat` (when the user
+   asks for a style again, or one session has more videos than unused styles). Add the history line for every video, or the check can't work.
 6. **Title cards: the house style** (reference: `D:\Uploaded videos\Long Form videos\Kaunas_Slowpitch_Indoor_Training_2026-11-25_4K.mp4`,
    3:16; the user points to `D:\Uploaded videos\` for "what I expect"). `cards.py` renders it:
    big white **Anton** title, optional pale-green Anton second line, short green rule, small letter-spaced
@@ -71,17 +80,18 @@ motion rules for every on-screen graphic: follow it when adding or changing one)
 
 ## Defaults (decide, don't ask)
 
-- Format: "video" = 16:9 landscape 4K (3840×2160, 29.97), file `<name>_4K.mp4`. "Shorts" = vertical
+- Format: "video" = 16:9 landscape 4K (3840×2160, 59.94 fps), file `<name>_4K.mp4`. "Shorts" = vertical
   1440×2560 final (1080×1920 preview), **up to 60 s each** (the user prefers short ones; YouTube allows up
-  to 3 min, so only go longer when the user asks, via `max_seconds` in the edit file). For a game, make 2–3
-  Shorts: batting, fielding, recap with the handshake line at the end.
-  For a training, Shorts of **~30 s** each (the user cut 45 s ones to 30 s), sharing the main video's track at
-  different `music.start`. A short session (Aug 19, 16 min of footage) gives 2: e.g. LONG TOSS (best catches)
-  and BATTING & FIELDING. A long one gives **as many as it has distinct drills / light** (the user asked for
-  "as many as it looks like"): Aug 26 (39 min) made 4: GOLDEN HOUR / LONG TOSS, AT THE PLATE / BATTING,
-  UNDER THE LIGHTS / FIELDING, NIGHT FIELDING / GROUNDERS & FLY BALLS. Plays may appear in both the main
+  to 3 min, so only go longer when the user asks, via `max_seconds` in the edit file). For a game, at
+  least batting, fielding and a recap with the handshake line at the end.
+  For a training, Shorts of **~30 s** each (the user cut 45 s ones to 30 s), each with its own track. **As many
+  as the footage carries** ("make more shorts too do not stop at 4, you can do as many as you can", 2026-12):
+  one per distinct drill, light or idea: Aug 26 (39 min) made 4, Dec 9 made 11, Dec 16 made 9, the Dec 19 game 4. A
+  short session (Aug 19, 16 min) gives 2. Plays may appear in both the main
   video and a Short. File names: `<name>_ShortN_<Words>.mp4`.
-- Length: a long video is **~4 minutes with many plays** (Sigulda: 3:54, the length the user wants). A
+- Length: a long video is **4 to 6 minutes with many plays** ("make long form video much longer", 2026-12;
+  accepted: 3:54 to 5:40). When there is more than that, make **two videos split by theme** (Part 1 Fielding, Part 2
+  Batting), each with its own music style, instead of cutting good plays. A
   training video uses every good play; when a session has too little for ~4 min, say so and keep it shorter
   rather than padding. A tournament aftermovie uses the best plays per game with a card per game (the cards
   also become YouTube chapters). The user may ask for Shorts only (Aug 17): then make no long video.
@@ -120,17 +130,20 @@ only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
 
 - **Cold open (long videos).** Start with 2-3 of the best moments as `"teaser": true` entries, 2-4 beats
   each (~5 s in all), cut on the beat, the best one first, slow motion allowed. Then the opening card.
+  Never open on a blurry moment (Dec 19 did at first): look at the teaser frames at full size.
   Teasers may stop before `end` (they are moments, not whole plays); the full plays come later in order.
 - **No card walls.** Opening card 8 beats; merge it with the first section card (KAUNAS SLOWPITCH /
   SIGULDA TOURNAMENT 2026 / GAME 1 · LATVIA · 11 . 07 . 2026, `"chapter": "Game 1"`), never two cards back
   to back. Later section cards 6 beats. Closing card >= 10 s (YouTube end screen: Subscribe + next video).
 - **Slow motion** on the 3-5 best moments per long video and 1-2 per Short: `"slowmo": [t0, t1]` around
   contact or the ball entering the glove (~0.6-1.0 s of source, played at 0.5x). The 59.94 fps originals
-  make it smooth in the final (the preview from the 29.97 proxy shows doubled frames: say so).
+  make it smooth in the final: about 30 different pictures a second at 0.5x (the preview from the 29.97
+  proxy shows half of that: say so).
 - **Speed up dead time inside a play**: `"fast": [[t0, t1]]` (2x) on the jog under a fly ball, the run to
   first, the walk back; contact, catch and throw stay real speed. The play stays whole (preference 1).
 - **Zoom on far action**: `"zoom": {"z": 1.3, "x": .., "y": ..}` when the catch / runner is small in the
-  frame; `"to": 1.4` for a slow push-in over the play. Up to 1.6 from 4K stays sharp.
+  frame; **move into it** ("add transitions for zoom ins"): `"z": 1.0, "to": 1.3, "at": 0.5, "over": 0.8` holds wide, then
+  eases in. Keep it gentle: the user found tight framing "too much closed in"; `check.py` warns above 1.4x.
 - **Play labels** on the best plays only (about one in four): `"label": "DIVING CATCH"`, 1-3 words, shown
   for 1.8 s from the slow motion (or `label_at`). Positive and neutral, like the titles.
 - **Energy arc**: pass `--sections` to `music.py` so a drop lands on the best play and each game / drill
@@ -144,11 +157,17 @@ only grass, dirt or sky. The edit file keys are in `references/edit_format.md`.
   the blurred bars: since 2026-12-14 all its text (mark, title, sub · footer_sub) is in the top bar and the
   bottom bar is left empty, because YouTube's channel name and title cover it on a phone. Make one of each for a session and let the user compare in YouTube Studio
   ("viewed vs. swiped away") before switching for good.
-- **Stabilise only what shakes**: `"stabilise": true` on a play whose picture jitters (running to a ball,
-  a jog to first with RockSteady off, the camera knocked). It smooths the camera path (~0.5 s), zooms just
-  enough to hide the moving edges (up to `max_zoom`, 12 %), never shows a black edge. Not on calm plays: the
-  zoom costs framing, and a deliberate head turn to follow the ball is motion the viewer should see. Judge it
-  on the preview (it is stabilised there too).
+- **Stabilise what shakes**: `"stabilise": true` on a play whose picture jitters (running to a ball, a jog to first), or
+  once at the top of the edit file for a whole game filmed without RockSteady (`"stabilise": false` on a play opts it
+  out). `steady.py` measures how the camera turned and turns the picture back through a model of the Osmo Nano's lens;
+  it zooms 8 % on a calm play, 12 % on a shaky one, 18 % on a run and never shows a black edge. More zoom than that
+  was "too much closed in" (the first Dec 19 version cropped up to 45 %). It replaced vid.stab, which was not strong enough for
+  the indoor game.
+  The preview measures each play once (`steady/` next to the edit file) and the final uses the same path, so
+  judge it on the preview. It cannot repair motion blur: leave out plays that are a smear, and pass on the camera
+  settings below.
+- **Camera settings for the next session** (when footage is shaky or smeared, tell the user once): indoors 1/200 s,
+  ISO up to 3200, RockSteady on, fixed white balance around 5000K, Normal colour, 10-bit, 4K 60 fps.
 - **Dead stretches**: before every preview, `sheets.py plays EDIT.json plays.jpg` and look at each row;
   trim or `fast` anything that is only grass, dirt or sky (a fly ball in the sky is action, keep it).
 - **Transition stingers** (added 2026-12-16): `"sfx": true` in every edit file (`draft_edit.py` writes it).
@@ -172,14 +191,14 @@ Track it with a checklist: preflight → proxies → plays → music → preview
 verify → deliver → upload (when asked). `S=scripts` below; run from `_work\`.
 
 **A render is done only when its output check passes.** `render.py preview` and `final.py` end by running
-`qc.py` on the file they wrote (codec, size, 29.97 fps, frame count, audio as long as the video, -14 LUFS
+`qc.py` on the file they wrote (codec, size, frame rate, frame count, audio as long as the video, -14 LUFS
 ±1, true peak <= -1 dBTP, Short length); a loudness miss is fixed in place (audio re-normalised, video
 copied), anything else stops with FAIL rows. Report from its `QC PASS` line, never from memory, and never
 send a file whose check failed without saying which row.
 
 ### 0. Preflight
-`bash $S/preflight.sh` → checks ffmpeg, installs missing Python modules (numpy, scipy, Pillow, earshot for the
-stingers; not its 1.1 GB listening models), fetches
+`bash $S/preflight.sh` → checks ffmpeg, installs missing Python modules (numpy, scipy, Pillow, OpenCV for the
+stabiliser, earshot for the stingers; not its 1.1 GB listening models), fetches
 Anton / Poppins Regular + Medium into `assets/fonts/` if absent, ends with `PREFLIGHT OK`.
 
 ### 1. Find the session, make proxies
@@ -238,8 +257,9 @@ an opening filter, verse, build with a snare roll and a silent beat, drop with t
 second progression, breakdown, build, drop, ..., ending on a drop. `music.json` lists `section_starts`
 (seconds): start each Short's `music.start` at a drop and put the opening card on the intro / verse. It writes `music.json` next to the WAV; `check.py` compares the edit's `bpm` with it.
 When plays are lengthened later, re-run with the same seed and more `--seconds`. Pass explicit `--sections`
-when cards must land on section starts (bar = 240/bpm s). For several Shorts, render one track and give
-each Short a different `music.start` on a bar line.
+when cards must land on section starts (bar = 240/bpm s). **One track per video and per Short**, each in another
+style (or at least another variant, key and seed when there are more Shorts than styles): pass `--allow-repeat` for the
+styles beyond the unused ones, and never give two neighbours in the publishing order the same style.
 
 **Ready-made tracks** (YouTube Audio Library "Attribution not required", Suno / Udio tracks the user made,
 any track the user supplies, usually in `C:\Videos\Music`): use one instead of `music.py` when the user
@@ -286,10 +306,12 @@ python $S/final.py edit1.json C:/Videos/<Project>/<name>_4K.mp4 --originals "<4K
 ```
 `render.py assets` reads the 4K originals for the cards (`originals_dir`, ~4 min for two cards).
 `final.py` decodes each play from the 4K original on the GPU, applies the same grade chain as the preview,
-lays Shorts out like the preview, and encodes HEVC Main10 NVENC (VBR 70/100 Mbps for 4K, 50/80 for Shorts),
-AAC 320, joined frame-exactly, then runs `qc.py` on the result. Stabilised plays are measured first (a few
-seconds each) and smoothed on the CPU (~13 fps at 4K, in 8 bit), so each one adds about its own length in
-seconds to the render. Measured: ~11 fps per job at 4K, the 1:59 Aug 19 video in ~5 minutes.
+lays Shorts out like the preview, and encodes HEVC Main10 NVENC at 59.94 fps (VBR 95/140 Mbps for 4K, 70/110 for Shorts),
+AAC 320, joined frame-exactly, then runs `qc.py` on the result. Size: ~0.7 GB per minute of 4K, and while rendering it needs twice
+that free on C: (it checks first, and removes its `final_*` folder even when it fails). Time: the 1:59 Aug 19 video took
+~5 minutes at 29.97 fps; 59.94 is twice the frames, and stabilised plays are redrawn on the CPU at 4K, slower than the
+rest. Give the ETA from the first segments' printed times, not from these numbers.
+The card layers must have the final's frame rate: after changing `"fps"`, run `render.py assets` again.
 Optional speed-up: copy the used originals from an external drive to `C:\Videos\<Project>\source\` first
 (if C: has room) and pass that as `--originals`. Tell the user the ETA before starting.
 
@@ -336,6 +358,19 @@ python $S/upload.py long.json short1.json short2.json --publish-at "2026-12-18 1
 - **Not possible through the API**, listed under "in Studio" in the summary: Test & Compare (only the first
   thumbnail is set: upload `_thumb2` / `_thumb3` in Studio), a Short's Related video, end screens. Remind
   the user of these with the links.
+- **Test first, then the rest** (2026-12-17): upload the smallest Short alone and check it ends without a
+  privacy warning (the project's schedule held then); then run the rest in one background job (measured
+  ~5 MB/s, a 3 GB long video in ~10 min, each Short waits for processing before its thumbnail). Afterwards
+  confirm on YouTube with `videos.list` (publishAt, processing succeeded, full duration) and report every
+  link with its publish time.
+- On 2026-12-17 (two long videos + 9 Shorts) the user chose both long videos first on consecutive days, then
+  one Short a day, all 18:00, subscribers notified: run `upload.py` once for the long videos and once for the
+  Shorts, each with its own `--publish-at` and `--every 1`. Offer that kind of choice when there are two long videos.
+- **TikTok** (no API here): Claude in Chrome's file upload is capped at 10 MB, so the user picks the files in
+  TikTok Studio (tiktok.com/tiktokstudio/upload) themselves. Give every caption in its own copyable block,
+  headed by its file name: the YouTube title without `#shorts`, the description's first line, then
+  `#slowpitch #softball #KaunasSlowpitch #softballtraining #Lithuania`. `music.py` tracks are original and
+  fine on TikTok; YouTube Audio Library tracks are not (see Music).
 - Quota: uploads have their own bucket (100 a day); thumbnail, playlist and update cost 50 of the 10,000
   daily units, so a whole session is far below it.
 - Playlists are found by name (case-insensitive) or id; a missing one stops the run unless the user asked
@@ -370,7 +405,9 @@ move the finals to D: (the user may approve the prompt, or move them) or delete 
 `D:\videos to edit` stays unless the user names it.
 Ask which items to delete (multi-select): working files (`_work\assets`, `out\`, `_chk`), proxies
 (`_proxies\`), copied originals (`source\`), raw footage on the card or SSD, final videos. Delete on C:
-only what was confirmed. SD card: Explorer → `D:\DCIM\DJI_001` → "…" → Select all (or click specific
+only what was confirmed. Before deleting `_work\`, diff `_work\_skill\` (the patched copy used for the video)
+against the skill and keep any change that is not in it yet, and keep `out\*_upload.json`. Once
+everything is uploaded the user may have the finals deleted instead of moved (2026-12-17). SD card: Explorer → `D:\DCIM\DJI_001` → "…" → Select all (or click specific
 files) → Delete → check that the "permanently delete N items" count matches → Yes.
 
 ## Pitfalls already hit
@@ -407,8 +444,14 @@ files) → Delete → check that the "permanently delete N items" count matches 
   wrote and aims lower when needed, and `qc.py` checks every output. A quiet library track with sharp drum
   hits made ffmpeg's loudnorm fall back to dynamic mode and land at -16.7 LUFS: it now limits those peaks
   first so the one-gain (linear) mode hits -14.
-- vid.stab aborts or crashes (SIGSEGV) when ffmpeg hands it RGB frames, which the grade's colorchannelmixer
-  asks for: the stabilise filter pins `format=yuv420p` on both sides.
+- Finals at 29.97 fps looked smeared next to the 59.94 fps originals and had to be rendered again (Dec 20): 60 is the default.
+- Closing card after a sped-up play dissolved from the wrong moment, and a card next to a zoomed play jumped in framing
+  (fixed 2026-12-21): `cards.py` now takes the play's real last frame, zoom and stabilisation.
+- `grade.py stats` for one edit used to wipe the other edits' clips from `colorstats.json` (fixed 2026-12-21): it adds now and
+  keeps earlier values, so an approved preview keeps its colours; `--fresh` measures again.
+- The copy of this skill on claude.ai fell behind the repo, because saving SKILL.md alone leaves the scripts old.
+  After changing any script, give the user the whole folder as a zip to upload (claude.ai > Settings > Capabilities > Skills).
+- An "AT THE BAG" card was rejected: no section card for a part that small.
 - 10-bit is not HDR: the Osmo originals are 10-bit SDR (BT.709, normal colour). A clip filmed in D-Log M or
   HLG (`ffprobe` color_transfer `arib-std-b67`) looks flat or wrong through the grade: say so rather than
   push the grade.

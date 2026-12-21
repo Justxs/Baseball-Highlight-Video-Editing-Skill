@@ -16,10 +16,11 @@ Card keys (edit file): title, sub, line3, bg_clip, bg_time, still, blur, dark.
   render_card(e, index, W, H, out, final)   -> mp4 of exactly timeline[index]['frames'] frames
   card_still(e, card, W, H, path)           -> one PNG of the finished card (no animation), for checks
 """
-import glob, math, os, subprocess
+import io, subprocess
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
-from common import FPS, proxy, clip_name, _mask, _sized, find_font, font, ANTON
+import steady
+from common import FPS, framing, stab_opts, original, proxy, clip_name, _mask, _sized, find_font, font, ANTON
 from grade import chain
 
 
@@ -34,18 +35,9 @@ def ease_out(x):
     x = min(1.0, max(0.0, x)); return 1 - (1 - x) ** 3
 
 
-def original(e, clip):
-    """4K camera original for a clip (edit key originals_dir; default: the proxies' folder)."""
-    pat = os.path.join(e.get('originals_dir', e['footage_dir']), e.get('clip_glob', 'DJI_*_{clip}_D.LRF').format(clip=clip).rsplit('.', 1)[0] + '.MP4')
-    hits = sorted(glob.glob(pat))
-    if not hits:
-        raise FileNotFoundError(pat)
-    return hits[0]
-
-
 def frame_at(e, clip, t, W, H, final):
     src = original(e, clip) if final else proxy(e, clip)
-    vf = f"fps=30000/1001,{chain(e, clip_name(e, clip))},scale={W}:{H}:flags=lanczos"
+    vf = f"{chain(e, clip_name(e, clip))},scale={W}:{H}:flags=lanczos"
     r = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{t:.3f}', '-i', src, '-vf', vf, '-frames:v', '1',
                         '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout
     return Image.frombytes('RGB', (W, H), r)
@@ -107,15 +99,24 @@ def zoom(img, z, W, H):
 
 
 class Stream:
-    """Graded frames of a clip from time t, decoded on demand (keeps 4K memory use flat)."""
-    def __init__(self, e, clip, t, W, H, final, n):
+    """Graded frames of a clip from time t, decoded on demand (keeps 4K memory use flat). frame = crop filters that
+    give a neighbouring play's framing, path = its stabilisation (steady.py). A t before the clip's first frame repeats that frame until time 0."""
+    def __init__(self, e, clip, t, W, H, final, n, frame='', path=None):
+        self.lead = max(0, round(-t * e['_fps']))
         src = original(e, clip) if final else proxy(e, clip)
-        vf = f"fps=30000/1001,{chain(e, clip_name(e, clip))},scale={W}:{H}:flags=lanczos"
-        self.W, self.H, self.last = W, H, None
-        self.p = subprocess.Popen(['ffmpeg', '-v', 'error', '-ss', f'{max(0.0, t):.3f}', '-i', src, '-vf', vf,
-                                   '-frames:v', str(n), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], stdout=subprocess.PIPE)
+        vf = f"fps={e['_rate']},{chain(e, clip_name(e, clip))}{',' + frame if frame else ''},scale={W}:{H}:flags=lanczos"
+        self.W, self.H, self.last = W, H, None; t = max(0.0, t)
+        out = ['-frames:v', str(n), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']
+        if path:
+            self.p, _ = steady.start(path, src, t, ['-vf', f'{steady.TAGS},{vf}', *out], deep=final, stdout=subprocess.PIPE)
+            self.p.stdout = io.BufferedReader(self.p.stdout, 1 << 20)      # an unbuffered pipe returns short reads
+        else:
+            self.p = subprocess.Popen(['ffmpeg', '-v', 'error', '-ss', f'{t:.3f}', '-i', src, '-vf', vf, *out],
+                                      stdout=subprocess.PIPE)
 
     def next(self):
+        if self.lead and self.last is not None:
+            self.lead -= 1; return self.last
         b = self.p.stdout.read(self.W * self.H * 3)
         if len(b) == self.W * self.H * 3:
             self.last = Image.frombytes('RGB', (self.W, self.H), b)
@@ -147,25 +148,31 @@ def render_card(e, idx, W, H, out, final=False):
     prv = tl[idx - 1] if idx > 0 and 'clip' in tl[idx - 1] else None
     outro = nxt is None; first = idx == 0
     blur = c.get('blur', BLUR if outro else 0.0); dark = c.get('dark', 0.42 if outro else 0.36)
-    DIS = 20 if c.get('still') else 12                          # dissolve length in frames
+    fps = e['_fps']; DIS = round((20 if c.get('still') else 12) * fps / FPS)      # dissolve length in frames
     still = frame_at(e, c['bg_clip'], c.get('bg_time', 1.0), W, H, final) if c.get('still') else None
-    bg = None if still is not None else Stream(e, c['bg_clip'], c.get('bg_time', 1.0), W, H, final, n)
+    bg_t = c.get('bg_time', 1.0); so = stab_opts(it)
+    bg = None if still is not None else Stream(e, c['bg_clip'], bg_t, W, H, final, n, path=so and
+                                               steady.find(e, c['bg_clip'], bg_t, bg_t + n / fps, 1 + so['max_zoom'] / 100))
     if still is not None:                                       # a photo: treat once, then a slow push-in per frame
         still = look(still, blur, dark, np.zeros((H, W), np.float32))
-    inc = Stream(e, nxt['clip'], nxt['start'] - DIS / FPS, W, H, final, DIS) if nxt else None
-    outg = Stream(e, prv['clip'], prv['start'] + prv['frames'] / FPS, W, H, final, DIS) if (prv and outro) else None
+    # the dissolves show the frames next to the cut, framed and stabilised like the play, so nothing
+    # jumps at the cut. A play ends at _src_end in its clip: speed changes make that differ from start + length.
+    inc = (Stream(e, nxt['clip'], nxt['start'] - DIS / fps, W, H, final, DIS, framing(nxt, 0), steady.path_of(e, nxt))
+           if nxt else None)
+    outg = (Stream(e, prv['clip'], prv['_src_end'], W, H, final, DIS, framing(prv, prv['frames'] / fps), steady.path_of(e, prv))
+            if (prv and outro) else None)
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     vig = 0.35 * np.clip((((xx - W / 2) / (W / 2)) ** 2 + ((yy - H / 2) / (H / 2)) ** 2) / 2, 0, 1) ** 1.2
     items = layout(c, W, H)
-    T = (n - 1) / FPS
+    T = (n - 1) / fps
     t0 = text_start(tl, idx)                                    # first text line starts
     starts = [t0, t0 + 0.2, t0 + 0.37, t0 + 0.55]
     enc = ['-c:v', 'libx264', '-preset', 'medium' if final else 'veryfast', '-crf', '12' if final else '20',
            '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709']
     ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}',
-                           '-framerate', '30000/1001', '-i', '-', '-frames:v', str(n), *enc, '-an', out], stdin=subprocess.PIPE)
+                           '-framerate', e['_rate'], '-i', '-', '-frames:v', str(n), *enc, '-an', out], stdin=subprocess.PIPE)
     for i in range(n):
-        t = i / FPS
+        t = i / fps
         if still is not None:
             z = 1 + 0.05 * ease(i / max(1, n - 1))
             fr = look(zoom(still, z, W, H), 0, 0, vig)

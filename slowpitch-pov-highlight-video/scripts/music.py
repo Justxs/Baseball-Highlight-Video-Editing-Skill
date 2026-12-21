@@ -21,7 +21,7 @@ Output: 48 kHz stereo 24-bit WAV, two-pass loudness-normalised to --lufs (defaul
 A new style every video (the user's rule): the style must not be one of the last RECENT different styles in
 references/history.md; --allow-repeat overrides (only when the user asks for a style again).
 """
-import argparse, math, os, subprocess, json, sys, tempfile
+import argparse, json, math, os, re, sys, tempfile
 import numpy as np
 from scipy.signal import butter, sosfilt
 from scipy.io import wavfile
@@ -602,7 +602,7 @@ RECENT = 4
 
 
 def recent_styles(path=HISTORY, n=RECENT):
-    """The last n different styles in the history table, newest first."""
+    """The last n different styles in the history table, newest first (a row of Shorts can name several)."""
     seen = []
     if not os.path.exists(path):
         return seen
@@ -610,8 +610,9 @@ def recent_styles(path=HISTORY, n=RECENT):
         cells = [c.strip() for c in line.strip().strip('|').split('|')]
         if len(cells) < 4 or cells[0].startswith('Date') or set(cells[0]) <= set('-: '):
             continue
-        st = cells[3].lower().replace('-', '').replace(' house', 'house').split(' ')[0].strip(',(')
-        if st in STYLES:
+        for st in re.findall(r'[a-z]+', cells[3].lower().replace('-', '').replace(' house', 'house')):
+            if st not in STYLES:
+                continue
             if st in seen:
                 seen.remove(st)
             seen.insert(0, st)
@@ -629,7 +630,7 @@ def master(mix, out, lufs):
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()
-    ap.add_argument('out'); ap.add_argument('--style', default='rock', choices=list(STYLES))
+    ap.add_argument('out'); ap.add_argument('--style', required=True, choices=list(STYLES))
     ap.add_argument('--seconds', type=float, required=True); ap.add_argument('--bpm', type=float)
     ap.add_argument('--sections'); ap.add_argument('--seed', type=int, default=3); ap.add_argument('--lufs', type=float, default=-14)
     ap.add_argument('--variant', type=int, default=0, help='0 = main chord progression, 1.. = alternatives')
@@ -654,5 +655,5 @@ if __name__ == '__main__':
     info = dict(out=a.out, style=a.style, bpm=bpm, bar_s=240 / bpm, seed=a.seed, variant=a.variant, key=a.key,
                 sections=secs, seconds=len(mix) / SR,
                 section_starts=[[k, round(sum(n for _, n in secs[:i]) * 240 / bpm, 3)] for i, (k, _) in enumerate(secs)])
-    json.dump(info, open(os.path.splitext(a.out)[0] + '.json', 'w'), indent=1)   # sidecar: check.py compares bpm
+    json.dump(info, open(os.path.splitext(a.out)[0] + '.json', 'w', encoding='utf-8'), indent=1)   # sidecar: check.py compares bpm
     print(json.dumps(info))

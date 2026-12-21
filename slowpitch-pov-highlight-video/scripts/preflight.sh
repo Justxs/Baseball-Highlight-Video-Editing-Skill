@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Run once per cloud shell before anything else:  bash scripts/preflight.sh
-# Checks ffmpeg/ffprobe and the Python modules, installs what is missing (numpy, scipy, Pillow, earshot), and fetches the OFL fonts
+# Checks ffmpeg/ffprobe and the Python modules, installs what is missing (numpy, scipy, Pillow, OpenCV, earshot), and fetches the OFL fonts
 # (Anton, Poppins Regular + Medium) into assets/fonts/ if they are not there yet. Also runs in Git Bash on the PC
 # (Windows: ffmpeg from `winget install Gyan.FFmpeg`, python = `python`, set PYTHONUTF8=1).
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"; FD="$HERE/../assets/fonts"; ok=1
 PY=python3; command -v python3 >/dev/null && python3 -c '' 2>/dev/null || PY=python
 for b in ffmpeg ffprobe $PY; do command -v $b >/dev/null || { echo "MISSING: $b"; ok=0; }; done
-ffmpeg -hide_banner -filters 2>/dev/null | grep -q vidstabdetect \
-  || echo "NOTE: this ffmpeg has no vidstab: plays marked \"stabilise\" will be refused (winget install Gyan.FFmpeg has it)"
-${PY:-python3} -c "import numpy, scipy, PIL" 2>/dev/null || { echo "installing numpy scipy pillow"; pip install -q numpy scipy pillow || ok=0; }
+${PY:-python3} -c "import numpy, scipy, PIL" 2>/dev/null || { echo "installing numpy scipy pillow"; ${PY:-python3} -m pip install -q numpy scipy pillow || ok=0; }
+${PY:-python3} -c "import cv2" 2>/dev/null || { echo "installing opencv (steady.py)"; ${PY:-python3} -m pip install -q opencv-python-headless \
+  || echo "NOTE: OpenCV did not install: plays marked \"stabilise\" will be refused"; }
 # earshot (transition stingers, sfx.py): base install only, no model and no network when it runs (~350 MB with numba).
 # The listening models for listen.py (1.1 GB) are NOT fetched here: ask the user, then `earshot doctor --fetch`.
 ${PY:-python3} -c "import earshot" 2>/dev/null || { echo "installing earshot (sound effects)"; \

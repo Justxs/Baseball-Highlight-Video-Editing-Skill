@@ -56,7 +56,7 @@ def main():
     except ImportError as x:
         sys.exit(f'listen.py needs earshot with the listen extra: {x}\n'
                  'pip install "earshot[listen] @ git+https://github.com/Leonxlnx/earshot@v1.0.0"')
-    hits = json.load(open(a.hits)); names = list(QUERIES); Q = v.embed_text([QUERIES[k] for k in names])
+    hits = json.load(open(a.hits, encoding='utf-8')); names = list(QUERIES); Q = v.embed_text([QUERIES[k] for k in names])
     by_name = {os.path.basename(s): s for s in a.srcs}
     with tempfile.TemporaryDirectory() as td:
         for fname in sorted(hits):

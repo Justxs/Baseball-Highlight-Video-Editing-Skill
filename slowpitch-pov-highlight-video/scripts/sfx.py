@@ -115,7 +115,7 @@ def takes(e, fresh=False, quiet=False):
                          '(preflight.sh installs it), or remove "sfx" from the edit file')
     d = os.path.join(e['_dir'], 'sfx', e['name']); os.makedirs(d, exist_ok=True)
     meta_p = os.path.join(d, 'sfx.json')
-    meta = {} if fresh or not os.path.exists(meta_p) else json.load(open(meta_p))
+    meta = {} if fresh or not os.path.exists(meta_p) else json.load(open(meta_p, encoding='utf-8'))
     rng = random.Random()                         # fresh per video: no fixed seed
     designs = meta.setdefault('designs', {}); tk = meta.setdefault('takes', {})
     beat = 60.0 / e['bpm']; out = []; count = {}
@@ -140,7 +140,7 @@ def takes(e, fresh=False, quiet=False):
             info = tk[key] = {'file': f, 'seed': seed, 'design': designs[role],
                               'peak': round(_peak(decode(os.path.join(d, f))), 4)}
         out.append({'t': t, 'role': role, **info, 'path': os.path.join(d, info['file'])})
-    json.dump(meta, open(meta_p, 'w'), indent=1)
+    json.dump(meta, open(meta_p, 'w', encoding='utf-8'), indent=1)
     if not quiet:
         print(f"sfx: {len(out)} stingers ({', '.join(f'{r} {designs[r]}' for r in sorted(count) if r in designs)}) in {d}")
     return out
