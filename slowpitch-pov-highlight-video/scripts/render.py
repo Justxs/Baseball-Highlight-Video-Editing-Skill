@@ -52,7 +52,7 @@ def short_filter(g, W, H, src='[0:v]', pre='fps=30000/1001,', layout='classic', 
     fgh = round(H * 1350 / 1920); top = round(H * CLASSIC_TOP)
     return (f"{src}{pre}{g},format=rgb24,split[a][b];"
             f"[a]scale=-2:{H}:flags=bicubic,crop={W}:{H},gblur=sigma={W / 36:.0f},eq=brightness=-0.12:saturation=0.8[bg];"
-            f"[b]crop=ih*0.8:ih:(iw-ih*0.8)/2:0,scale={W}:{fgh}:flags=lanczos[fg];"
+            f"[b]crop=ih*0.8:ih:max(0\\,min(iw-ih*0.8\\,iw*{cx:.4f}-ih*0.4)):0,scale={W}:{fgh}:flags=lanczos[fg];"
             f"[bg][fg]overlay=0:{top}[v];[v][1:v]overlay=0:0[o]")
 
 
@@ -117,7 +117,11 @@ def play_graph(e, it, g, W, H, n_inputs, src_wh, stab=None):
                 vf += (f",crop=iw/{z0:.4f}:ih/{z0:.4f}:max(0\\,min(iw-ow\\,iw*{zx:.4f}-ow/2)):"
                        f"max(0\\,min(ih-oh\\,ih*{zy:.4f}-oh/2))")
         else:          # slow push-in (or pull-out) over the whole segment
-            zz = f"{z0:.4f}+({z1 - z0:.4f})*min(on/{max(1, n - 1)}\\,1)"
+            if 'over' in z:    # eased move from z to "to": starts "at" s into the segment, takes "over" s
+                pr = f"min(1\\,max(0\\,(on/{FPS:.5f}-{z.get('at', 0):.3f})/{z['over']:.3f}))"
+                zz = f"{z0:.4f}+({z1 - z0:.4f})*{pr}*{pr}*(3-2*{pr})"
+            else:
+                zz = f"{z0:.4f}+({z1 - z0:.4f})*min(on/{max(1, n - 1)}\\,1)"
             vf += (f",zoompan=z='{zz}':x='max(0\\,min(iw-iw/zoom\\,iw*{zx:.4f}-iw/zoom/2))':"
                    f"y='max(0\\,min(ih-ih/zoom\\,ih*{zy:.4f}-ih/zoom/2))':d=1:s={sw}x{sh}:fps=30000/1001")
     if short:

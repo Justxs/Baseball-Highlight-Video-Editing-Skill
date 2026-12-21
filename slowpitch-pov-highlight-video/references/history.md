@@ -16,3 +16,9 @@ titles/branding consistently. `seed` is the `music.py --seed` used. "?" = not re
 | 2026-07-11 | Sigulda Slowpitch Tournament 2026, aftermovie (3:54, card per game) | landscape | poppunk | 168 | ? | ~4 min with many plays is the target length now; thumbnails close-up from 4K |
 | 2026-07-11 | Sigulda Shorts: At the Plate, In the Field, On the Bases | short | poppunk, same track | 168 | ? | Shorts must be all real action (On the Bases had dirt/grass stretches) |
 | 2026-08-17 | Evening training Shorts only: At the Plate 41 s, In the Field 26 s | short | phonk | 130 | ? | successful plays only; two good catches were first cut as drops from the 720p proxy, 4K showed clean catches |
+| 2026-12-09 | Indoor training Part 1 Warm-up and Fielding (5:14) | landscape | reggaeton (variant 0, key 0) | 96 | 1209 | user wants a different track for every video and Short; dislikes rock |
+| 2026-12-09 | Indoor training Part 2 Batting (3:30) | landscape | dnb (variant 0, key 0) | 174 | 1209 | 11 Shorts, each with its own track |
+| 2026-12-16 | Indoor training Part 1 Fielding (5:40, 13 over-the-shoulder catches, ground balls, double plays) | landscape | boombap (variant 1, key 2) | 90 | 1216 | show a drill rep to its end; that drill is not a warm-up |
+| 2026-12-16 | Indoor training Part 2 Batting (4:04) | landscape | edm (variant 1, key 3) | 128 | 1216 | uploaded + scheduled with upload.py (18-19 Dec) |
+| 2026-12-16 | 8 Shorts: Double Plays, Glove Work, Ground Balls, Charge It, Live Batting, Tee Work, On the Tee, Swing Warm-up | short | phonk, trap, funkhouse, dnb, edm, synthwave, reggaeton, boombap (in that order) | - | 1611-1618 | one track per Short; scheduled one a day 20-28 Dec, also on TikTok |
+| 2026-12-16 | Short 9: Over the Shoulder | short | trap (variant 2, key -4) | 140 | 1619 | |

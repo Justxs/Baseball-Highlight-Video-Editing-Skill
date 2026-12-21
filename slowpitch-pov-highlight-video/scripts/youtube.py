@@ -113,6 +113,13 @@ def thumbnail(e, out, th):
         geo = f',scale={sw}:{H}:flags=lanczos,crop={W}:{H}:{x}:0'
     else:
         geo = f',scale={W}:{H}:flags=lanczos'
+    tz = th.get('zoom', 1.0)          # close-up crop of the 4K frame around (x, y)
+    if tz > 1:
+        zx, zy = th.get('x', 0.5), th.get('y', 0.5)
+        if short:
+            geo = (f',crop=ih/{tz}*9/16:ih/{tz}:max(0\\,min(iw-ow\\,iw*{zx}-ow/2)):max(0\\,min(ih-oh\\,ih*{zy}-oh/2)),scale={W}:{H}:flags=lanczos')
+        else:
+            geo = (f',crop=iw/{tz}:ih/{tz}:max(0\\,min(iw-ow\\,iw*{zx}-ow/2)):max(0\\,min(ih-oh\\,ih*{zy}-oh/2)),scale={W}:{H}:flags=lanczos')
     vf = chain(e, name) + geo
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{t:.3f}', '-i', src, '-frames:v', '1', '-vf', vf,
                           '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], capture_output=True).stdout

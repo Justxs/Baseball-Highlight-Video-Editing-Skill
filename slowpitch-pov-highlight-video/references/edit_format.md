@@ -73,7 +73,12 @@ Rules:
   refused: only successful plays go in. `draft_edit.py` writes `"TODO"`, which is refused too.
 - `slowmo` / `fast` ranges are in source seconds, inside the play, not overlapping; factors 0.25..4.
 - `zoom`: `z` (and `to`) 1.0..2.0, `x` / `y` = the point to zoom towards, as fractions of the frame.
-- Shorts: `cx` per play (or for the whole edit) = centre of the 9:16 window in `"layout": "full"`.
+  With `"over": s` (and `"at": s`) the move from `z` to `to` starts `at` seconds into the segment and eases
+  in and out over `over` seconds, then holds (e.g. hold wide, then push in on the catch).
+- Shorts: `cx` per play (or for the whole edit) = centre of the 9:16 window in `"layout": "full"`, and of
+  the sharp foreground crop in the `"classic"` layout (default 0.5).
+- Thumbnails (`thumb` / `thumbs`): `"zoom": 2.3` crops a close-up of the 4K frame around (`x`, `y`)
+  (fractions of the frame), for a glove or a ball on the tee that is small in the shot.
 - `stabilise` (or `stabilize`): `true`, or `{"shake": 6, "smooth": 15, "max_zoom": 12}`. `shake` = how shaky
   the play is (1-10, higher measures larger jumps), `smooth` = frames on each side the camera path is averaged
   over, `max_zoom` = the most the frame may be enlarged (percent) to hide the moving edges. The render

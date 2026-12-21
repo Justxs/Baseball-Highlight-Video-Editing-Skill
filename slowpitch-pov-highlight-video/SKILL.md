@@ -336,6 +336,19 @@ python $S/upload.py long.json short1.json short2.json --publish-at "2026-12-18 1
 - **Not possible through the API**, listed under "in Studio" in the summary: Test & Compare (only the first
   thumbnail is set: upload `_thumb2` / `_thumb3` in Studio), a Short's Related video, end screens. Remind
   the user of these with the links.
+- **Test first, then the rest** (2026-12-17): upload the smallest Short alone and check it ends without a
+  privacy warning (the project's schedule held then); then run the rest in one background job (measured
+  ~5 MB/s, a 3 GB long video in ~10 min, each Short waits for processing before its thumbnail). Afterwards
+  confirm on YouTube with `videos.list` (publishAt, processing succeeded, full duration) and report every
+  link with its publish time.
+- On 2026-12-17 (two long videos + 9 Shorts) the user chose both long videos first on consecutive days, then
+  one Short a day, all 18:00, subscribers notified: run `upload.py` once for the long videos and once for the
+  Shorts, each with its own `--publish-at` and `--every 1`. Offer that kind of choice when there are two long videos.
+- **TikTok** (no API here): Claude in Chrome's file upload is capped at 10 MB, so the user picks the files in
+  TikTok Studio (tiktok.com/tiktokstudio/upload) themselves. Give every caption in its own copyable block,
+  headed by its file name: the YouTube title without `#shorts`, the description's first line, then
+  `#slowpitch #softball #KaunasSlowpitch #softballtraining #Lithuania`. `music.py` tracks are original and
+  fine on TikTok; YouTube Audio Library tracks are not (see Music).
 - Quota: uploads have their own bucket (100 a day); thumbnail, playlist and update cost 50 of the 10,000
   daily units, so a whole session is far below it.
 - Playlists are found by name (case-insensitive) or id; a missing one stops the run unless the user asked
@@ -370,7 +383,9 @@ move the finals to D: (the user may approve the prompt, or move them) or delete 
 `D:\videos to edit` stays unless the user names it.
 Ask which items to delete (multi-select): working files (`_work\assets`, `out\`, `_chk`), proxies
 (`_proxies\`), copied originals (`source\`), raw footage on the card or SSD, final videos. Delete on C:
-only what was confirmed. SD card: Explorer → `D:\DCIM\DJI_001` → "…" → Select all (or click specific
+only what was confirmed. Before deleting `_work\`, diff `_work\_skill\` (the patched copy used for the video)
+against the skill and keep any change that is not in it yet, and keep `out\*_upload.json`. Once
+everything is uploaded the user may have the finals deleted instead of moved (2026-12-17). SD card: Explorer → `D:\DCIM\DJI_001` → "…" → Select all (or click specific
 files) → Delete → check that the "permanently delete N items" count matches → Yes.
 
 ## Pitfalls already hit
