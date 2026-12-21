@@ -450,7 +450,8 @@ files) → Delete → check that the "permanently delete N items" count matches 
 - `grade.py stats` for one edit used to wipe the other edits' clips from `colorstats.json` (fixed 2026-12-21): it adds now and
   keeps earlier values, so an approved preview keeps its colours; `--fresh` measures again.
 - The copy of this skill on claude.ai fell behind the repo, because saving SKILL.md alone leaves the scripts old.
-  After changing any script, give the user the whole folder as a zip to upload (claude.ai > Settings > Capabilities > Skills).
+  After changing any script, give the user the whole folder as a zip to upload: https://claude.ai/plugins >
+  Add > Upload plugin. Claude's browser tools can open that page but not click on claude.ai, so the user does this step.
 - An "AT THE BAG" card was rejected: no section card for a part that small.
 - 10-bit is not HDR: the Osmo originals are 10-bit SDR (BT.709, normal colour). A clip filmed in D-Log M or
   HLG (`ffprobe` color_transfer `arib-std-b67`) looks flat or wrong through the grade: say so rather than
